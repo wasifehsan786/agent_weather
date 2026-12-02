@@ -70,13 +70,15 @@ def main() -> int:
         print(feats.tail(3).T.head(40).to_string())
         return 0
 
+    from .hopsworks_login import no_statistics
     from .ingest import _insert_with_retry
 
-    fg = fs.get_or_create_feature_group(
+    fg = no_statistics(fs.get_or_create_feature_group(
         name=FEATURES_FG_NAME, version=FEATURES_FG_VERSION,
         description="Fused, imputed hourly features with 24h-ahead targets.",
         primary_key=["city", "ts"], event_time="ts", online_enabled=False,
-    )
+        statistics_config=False,
+    ))
     for i in range(0, len(feats), BATCH_ROWS):
         _insert_with_retry(fg, feats.iloc[i:i + BATCH_ROWS])
         log.info("Wrote rows %d-%d", i, min(i + BATCH_ROWS, len(feats)))

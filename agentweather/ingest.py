@@ -60,7 +60,7 @@ def _insert_with_retry(fg, df: pd.DataFrame, attempts: int = 4, wait_s: float = 
 
 
 def write_to_hopsworks(df: pd.DataFrame) -> None:
-    from .hopsworks_login import login
+    from .hopsworks_login import login, no_statistics
 
     fs = login().get_feature_store()
     fg = fs.get_or_create_feature_group(
@@ -70,7 +70,9 @@ def write_to_hopsworks(df: pd.DataFrame) -> None:
         primary_key=["city", "ts"],
         event_time="ts",
         online_enabled=False,
+        statistics_config=False,
     )
+    no_statistics(fg)
     _insert_with_retry(fg, df)
 
 

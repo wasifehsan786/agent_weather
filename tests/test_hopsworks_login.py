@@ -40,3 +40,46 @@ def test_missing_secret_is_not_retried(monkeypatch):
     with pytest.raises(KeyError):
         hopsworks_login.login(attempts=3)
     assert calls["n"] == 0
+
+
+class _FakeStats:
+    def __init__(self, enabled):
+        self.enabled = enabled
+
+
+class _FakeFG:
+    name = "raw_observations"
+
+    def __init__(self, enabled):
+        self._cfg = _FakeStats(enabled)
+        self.saved = 0
+
+    @property
+    def statistics_config(self):
+        return self._cfg
+
+    @statistics_config.setter
+    def statistics_config(self, value):
+        self._cfg = _FakeStats(bool(value))
+
+    def update_statistics_config(self):
+        self.saved += 1
+
+
+def test_no_statistics_turns_off_and_saves_once():
+    fg = _FakeFG(enabled=True)
+    assert hopsworks_login.no_statistics(fg) is fg
+    assert fg.statistics_config.enabled is False and fg.saved == 1
+    hopsworks_login.no_statistics(fg)          # already off: nothing to save
+    assert fg.saved == 1
+
+
+def test_no_statistics_never_raises():
+    class Broken:
+        name = "x"
+
+        @property
+        def statistics_config(self):
+            raise RuntimeError("api down")
+
+    hopsworks_login.no_statistics(Broken())

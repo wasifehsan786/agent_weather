@@ -32,3 +32,21 @@ def login(attempts: int = ATTEMPTS, wait_s: float = WAIT_S):
             if attempt == attempts:
                 raise
             time.sleep(wait_s * attempt)
+
+
+def no_statistics(fg):
+    """Turn off Hopsworks' automatic statistics for a feature group, and save that setting.
+
+    Why: with statistics on, every insert starts a PySpark job (`<name>_compute_stats`) that
+    runs 3-5 minutes. With ~48 inserts a day this used the free-tier compute budget in
+    November 2026. Our own EDA report covers the statistics we need, at no cost.
+    """
+    try:
+        if fg.statistics_config.enabled:
+            fg.statistics_config = False
+            fg.update_statistics_config()
+            log.info("Turned off automatic statistics for %s.", fg.name)
+    except Exception as exc:  # noqa: BLE001 - never block a write because of this
+        log.warning("Could not change statistics setting for %s: %s",
+                    getattr(fg, "name", "?"), type(exc).__name__)
+    return fg

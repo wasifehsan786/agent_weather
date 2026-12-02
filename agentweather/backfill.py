@@ -113,14 +113,15 @@ def keep_missing_hours(history: pd.DataFrame, existing_ts: pd.Series,
 
 
 def _feature_group():
-    from .hopsworks_login import login
+    from .hopsworks_login import login, no_statistics
 
     fs = login().get_feature_store()
-    return fs.get_or_create_feature_group(
+    return no_statistics(fs.get_or_create_feature_group(
         name=config.RAW_FG_NAME, version=config.RAW_FG_VERSION,
         description="Raw hourly readings per source (OpenWeather, AQICN, Open-Meteo).",
         primary_key=["city", "ts"], event_time="ts", online_enabled=False,
-    )
+        statistics_config=False,
+    ))
 
 
 def existing_hours(fg) -> pd.Series:
