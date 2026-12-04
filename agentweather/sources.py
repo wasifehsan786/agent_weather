@@ -5,10 +5,13 @@ function that calls the API. Column prefixes say where a value came from:
   ow_ = OpenWeather, aq_ = AQICN, om_ = Open-Meteo.
 Sources are kept as separate columns here; fusing them is the feature pipeline's job.
 """
+import logging
 import os
 
 from .config import CITY
 from .http import get_json
+
+log = logging.getLogger(__name__)
 
 
 def _num(value) -> float | None:
@@ -101,18 +104,29 @@ def parse_openmeteo(weather: dict, air: dict) -> dict:
 
 
 def fetch_openmeteo() -> dict:
+    """Weather and air quality are two separate Open-Meteo services. If one fails, keep the
+    other: an hour with weather but no air quality is better than an empty hour. Only when
+    both fail is the source reported as failed."""
     loc = {"latitude": CITY.lat, "longitude": CITY.lon, "timezone": "UTC"}
-    weather = get_json(
-        "https://api.open-meteo.com/v1/forecast",
-        {**loc, "wind_speed_unit": "ms",
-         "current": "temperature_2m,relative_humidity_2m,precipitation,"
-                    "wind_speed_10m,wind_direction_10m"},
-    )
-    air = get_json(
-        "https://air-quality-api.open-meteo.com/v1/air-quality",
-        {**loc, "current": "us_aqi,pm2_5,pm10,uv_index"},
-    )
-    return parse_openmeteo(weather, air)
+    calls = {
+        "weather": ("https://api.open-meteo.com/v1/forecast",
+                    {**loc, "wind_speed_unit": "ms",
+                     "current": "temperature_2m,relative_humidity_2m,precipitation,"
+                                "wind_speed_10m,wind_direction_10m"}),
+        "air": ("https://air-quality-api.open-meteo.com/v1/air-quality",
+                {**loc, "current": "us_aqi,pm2_5,pm10,uv_index"}),
+    }
+    got, errors = {}, {}
+    for part, (url, params) in calls.items():
+        try:
+            got[part] = get_json(url, params)
+        except Exception as exc:  # noqa: BLE001
+            errors[part] = exc
+    if len(errors) == len(calls):
+        raise RuntimeError(f"Open-Meteo weather and air both failed: {errors['air']}")
+    for part, exc in errors.items():
+        log.warning("Open-Meteo %s failed, keeping the other part: %s", part, exc)
+    return parse_openmeteo(got.get("weather", {}), got.get("air", {}))
 
 
 # Every numeric column the raw table can contain, in a fixed order.

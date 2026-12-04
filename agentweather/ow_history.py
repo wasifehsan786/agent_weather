@@ -61,7 +61,8 @@ def parse_history(payload: dict) -> pd.DataFrame:
     return df.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
 
 
-def merge_missing(raw: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+def merge_missing(raw: pd.DataFrame, history: pd.DataFrame,
+                  cols: list[str] | None = None) -> pd.DataFrame:
     """Return the *full* raw rows that gain at least one new OpenWeather value.
 
     Hopsworks upserts whole rows by primary key, so we must send the complete row
@@ -77,7 +78,7 @@ def merge_missing(raw: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
     if len(common) == 0:
         return raw.iloc[0:0].copy()
     changed = pd.Series(False, index=common)
-    for col in POLLUTION_COLS:
+    for col in cols or POLLUTION_COLS:
         new = hist.loc[common, col]
         old = out.loc[common, col]
         fill = old.isna() & new.notna()          # never overwrite a live reading

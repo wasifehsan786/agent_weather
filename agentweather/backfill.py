@@ -1,8 +1,11 @@
 """Backfill and gap-fill hourly history from Open-Meteo (free, no key).
 
-Why: GitHub's hourly schedule skips runs, so the live table has holes, and training
-needs a long history. This fills every missing hour with Open-Meteo data and never
-touches hours that already exist (live rows from OpenWeather/AQICN are kept).
+Why: the live table has holes (skipped runs, API or Hopsworks outages), and training
+needs a long history. This does two things with Open-Meteo history:
+  1. adds every hour that is missing from the table, and
+  2. fills Open-Meteo values that are empty in hours that DO exist (for example an hour
+     where the live Open-Meteo call failed). A value that is already there is never
+     overwritten, so live readings are kept.
 
 Backfilled rows are recognisable by the flags: om_ok=1, ow_ok=0, aq_ok=0.
 
@@ -86,20 +89,34 @@ def iter_chunks(start: date, end: date):
         cursor = chunk_end + timedelta(days=1)
 
 
-def fetch_chunk(first: date, last: date) -> pd.DataFrame:
-    """Fetch one date range. Open-Meteo returns hourly data in UTC."""
+OM_COLS = list(WEATHER_MAP.values()) + list(AIR_MAP.values())
+
+
+def fetch_chunk(first: date, last: date) -> tuple[pd.DataFrame, list[str]]:
+    """Fetch one date range (hourly, UTC). Returns the rows and the parts that failed.
+
+    Weather and air quality are separate services; if one fails, the other is still used.
+    Raises only when both fail.
+    """
     loc = {"latitude": config.CITY.lat, "longitude": config.CITY.lon,
            "timezone": "UTC", "start_date": first.isoformat(), "end_date": last.isoformat()}
     slow = {"timeout": FETCH_TIMEOUT_S, "attempts": FETCH_ATTEMPTS, "backoff": FETCH_BACKOFF_S}
-    weather = get_json(
-        "https://historical-forecast-api.open-meteo.com/v1/forecast",
-        {**loc, "wind_speed_unit": "ms", "hourly": ",".join(WEATHER_MAP)}, **slow,
-    )
-    air = get_json(
-        "https://air-quality-api.open-meteo.com/v1/air-quality",
-        {**loc, "hourly": ",".join(AIR_MAP)}, **slow,
-    )
-    return parse_history(weather, air)
+    calls = {
+        "weather": ("https://historical-forecast-api.open-meteo.com/v1/forecast",
+                    {**loc, "wind_speed_unit": "ms", "hourly": ",".join(WEATHER_MAP)}),
+        "air": ("https://air-quality-api.open-meteo.com/v1/air-quality",
+                {**loc, "hourly": ",".join(AIR_MAP)}),
+    }
+    got, failed = {}, []
+    for part, (url, params) in calls.items():
+        try:
+            got[part] = get_json(url, params, **slow)
+        except Exception as exc:  # noqa: BLE001
+            log.error("%s to %s: Open-Meteo %s failed: %s", first, last, part, exc)
+            failed.append(part)
+    if len(failed) == len(calls):
+        raise RuntimeError("Open-Meteo weather and air both failed")
+    return parse_history(got.get("weather", {}), got.get("air", {})), failed
 
 
 def keep_missing_hours(history: pd.DataFrame, existing_ts: pd.Series,
@@ -124,13 +141,27 @@ def _feature_group():
     ))
 
 
-def existing_hours(fg) -> pd.Series:
+def read_raw(fg) -> pd.DataFrame:
+    """All existing raw rows, or an empty frame for a new table."""
     try:
-        return fg.select(["ts"]).read()["ts"]
+        raw = fg.read()
+        raw["ts"] = pd.to_datetime(raw["ts"], utc=True)
+        return raw
     except Exception as exc:  # noqa: BLE001 - empty table or first run
-        log.warning("Could not read existing hours (%s); treating table as empty.",
+        log.warning("Could not read existing rows (%s); treating table as empty.",
                     type(exc).__name__)
-        return pd.Series([], dtype="datetime64[ns, UTC]")
+        return pd.DataFrame({"ts": pd.Series([], dtype="datetime64[ns, UTC]")})
+
+
+def rows_to_write(history: pd.DataFrame, raw: pd.DataFrame,
+                  now: datetime | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(new hours to add, existing hours whose empty Open-Meteo values can be filled)."""
+    from .ow_history import merge_missing
+
+    new_rows = keep_missing_hours(history, raw["ts"], now)
+    filled = (merge_missing(raw, history, OM_COLS)
+              if len(raw) and set(OM_COLS) <= set(raw.columns) else raw.iloc[0:0])
+    return new_rows, filled
 
 
 def main() -> int:
@@ -152,7 +183,7 @@ def main() -> int:
 
     if args.dry_run:
         first, last = next(iter_chunks(start, end))
-        history = fetch_chunk(first, last)
+        history, _ = fetch_chunk(first, last)
         log.info("Dry run: %d hours from %s to %s", len(history),
                  history["ts"].min(), history["ts"].max())
         print(history.head(3).T.to_string())
@@ -161,7 +192,8 @@ def main() -> int:
     from .ingest import _insert_with_retry
 
     fg = _feature_group()
-    existing = existing_hours(fg)
+    raw = read_raw(fg)
+    log.info("Read %d existing raw rows.", len(raw))
     buffer: list[pd.DataFrame] = []
     buffered = inserted = 0
     failed: list[str] = []
@@ -170,7 +202,7 @@ def main() -> int:
         nonlocal buffer, buffered, inserted
         if not buffer:
             return
-        batch = pd.concat(buffer, ignore_index=True)
+        batch = pd.concat(buffer, ignore_index=True).drop_duplicates(["city", "ts"], keep="last")
         _insert_with_retry(fg, batch)
         inserted += len(batch)
         log.info("Inserted %d rows (total %d)", len(batch), inserted)
@@ -178,16 +210,20 @@ def main() -> int:
 
     for first, last in iter_chunks(start, end):
         try:
-            history = fetch_chunk(first, last)
+            history, partial = fetch_chunk(first, last)
         except Exception as exc:  # noqa: BLE001 - skip a bad chunk, keep the rest
-            log.error("Chunk %s to %s failed: %s", first, last, type(exc).__name__)
+            log.error("Chunk %s to %s failed: %s", first, last, exc)
             failed.append(f"{first}..{last}")
             continue
-        new_rows = keep_missing_hours(history, existing)
-        log.info("%s to %s: %d of %d hours are missing", first, last, len(new_rows), len(history))
-        if len(new_rows):
-            buffer.append(new_rows)
-            buffered += len(new_rows)
+        if partial:
+            failed.append(f"{first}..{last} ({'+'.join(partial)} only partly)")
+        new_rows, filled = rows_to_write(history, raw)
+        log.info("%s to %s: %d new hours, %d existing hours get missing Open-Meteo values",
+                 first, last, len(new_rows), len(filled))
+        for part in (new_rows, filled):
+            if len(part):
+                buffer.append(part)
+                buffered += len(part)
         if buffered >= FLUSH_ROWS:
             flush()
     flush()

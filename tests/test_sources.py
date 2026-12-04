@@ -49,3 +49,28 @@ def test_build_row_survives_a_failing_source(monkeypatch):
     assert df["om_uv_index"].iloc[0] == 3.5
     assert list(df.columns[:2]) == ["city", "ts"]
     assert all(df[c].dtype == "float64" for c in sources.RAW_COLUMNS)
+
+
+def test_openmeteo_keeps_weather_when_air_fails(monkeypatch):
+    from agentweather import sources
+
+    def fake(url, params, **kw):
+        if "air-quality" in url:
+            raise RuntimeError("HTTP 429")
+        return {"current": {"temperature_2m": 12.5, "relative_humidity_2m": 60}}
+
+    monkeypatch.setattr(sources, "get_json", fake)
+    out = sources.fetch_openmeteo()
+    assert out["om_temp_c"] == 12.5 and out["om_us_aqi"] is None
+
+
+def test_openmeteo_fails_only_when_both_parts_fail(monkeypatch):
+    import pytest
+    from agentweather import sources
+
+    def fake(url, params, **kw):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(sources, "get_json", fake)
+    with pytest.raises(RuntimeError):
+        sources.fetch_openmeteo()
