@@ -31,8 +31,10 @@ def test_time_split_has_gap_and_no_overlap(feats):
 def test_train_all_scores_every_metric_and_model(feats):
     results, models, val, cols = train.train_all(feats, val_days=10)
     assert set(results["metric"]) == set(train.METRICS)
-    assert set(results["model"]) == {"naive", "ridge", "random_forest"}
-    assert len(results) == 3 * len(train.METRICS)
+    assert set(results["model"]) == {"naive", "ridge", "random_forest", "sarimax"}
+    # sarimax covers every metric except the rain yes/no target
+    assert len(results) == 3 * len(train.METRICS) + len(train.METRICS) - 1
+    assert "sarimax" not in set(train.best_per_metric(results).values())
     assert (results["rmse"] >= 0).all()
     # temperature in the test data is a clean daily cycle, so models must beat the naive value
     temp = results[results["metric"] == "temp_c"].set_index("model")
@@ -40,7 +42,7 @@ def test_train_all_scores_every_metric_and_model(feats):
 
 
 def test_rain_probability_is_a_probability(feats):
-    results, models, val, cols = train.train_all(feats, val_days=10)
+    results, models, val, cols = train.train_all(feats, val_days=10, with_sarimax=False)
     for family in ("ridge", "random_forest"):
         p = train.predict(models[("rain", family)], val[cols], "rain")
         assert p.min() >= 0 and p.max() <= 1
@@ -105,7 +107,7 @@ class _FakeRegistry:
 
 
 def test_registry_first_run_registers_second_run_keeps(feats):
-    results, models, val, cols = train.train_all(feats, val_days=10)
+    results, models, val, cols = train.train_all(feats, val_days=10, with_sarimax=False)
     mr = _FakeRegistry()
     first = train.register_all(mr, results, models, val, cols)
     assert all(d["registered"] for d in first)

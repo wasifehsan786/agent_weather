@@ -106,7 +106,12 @@ def predict(model, X, metric: str) -> np.ndarray:
     return clip(np.asarray(raw, dtype="float64"), metric)
 
 
-def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS):
+# Families that can be registered and served by the Forecast Agent today. SARIMAX is scored
+# for comparison; it is registered only once serving support exists for it.
+DEPLOYABLE = {"ridge", "random_forest"}
+
+
+def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS, with_sarimax: bool = True):
     """Return (results table, fitted models, validation frame, feature columns)."""
     cols = feature_columns(df)
     data = usable_rows(df, cols)
@@ -128,12 +133,25 @@ def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS):
             models[(metric, family)] = model
             log.info("%-14s %-13s RMSE %.3f  MAE %.3f  R2 %.3f  skill vs naive %+.1f%%",
                      metric, family, s["rmse"], s["mae"], s["r2"], 100 * s["skill"])
+    if with_sarimax:
+        from . import sarimax
+
+        naive_rmse = {r["metric"]: r["rmse"] for r in rows if r["model"] == "naive"}
+        for metric, pred in sarimax.evaluate(train, val, df).items():
+            y_va = val[target_col(metric)].to_numpy()
+            ok = ~np.isnan(pred)
+            s = score(y_va[ok], clip(pred[ok], metric))
+            s["skill"] = 1 - s["rmse"] / naive_rmse[metric]
+            s["coverage"] = float(ok.mean())
+            rows.append({"metric": metric, "model": "sarimax", **s})
+            log.info("%-14s %-13s RMSE %.3f  MAE %.3f  R2 %.3f  skill vs naive %+.1f%%",
+                     metric, "sarimax", s["rmse"], s["mae"], s["r2"], 100 * s["skill"])
     return pd.DataFrame(rows), models, val, cols   # not rounded: the registry compares exact scores
 
 
 def best_per_metric(results: pd.DataFrame) -> dict:
-    """Lowest validation RMSE among the real models (the naive baseline is not a model)."""
-    real = results[results["model"] != "naive"]
+    """Lowest validation RMSE among the models we can register and serve."""
+    real = results[results["model"].isin(DEPLOYABLE)]
     return {m: g.sort_values("rmse").iloc[0]["model"] for m, g in real.groupby("metric")}
 
 
