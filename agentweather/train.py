@@ -106,12 +106,13 @@ def predict(model, X, metric: str) -> np.ndarray:
     return clip(np.asarray(raw, dtype="float64"), metric)
 
 
-# Families that can be registered and served by the Forecast Agent today. SARIMAX is scored
-# for comparison; it is registered only once serving support exists for it.
+# Families that can be registered and served by the Forecast Agent today. SARIMAX and the
+# LSTM are scored for comparison; they are registered only once serving support exists.
 DEPLOYABLE = {"ridge", "random_forest"}
 
 
-def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS, with_sarimax: bool = True):
+def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS, with_sarimax: bool = True,
+              with_lstm: bool = True):
     """Return (results table, fitted models, validation frame, feature columns)."""
     cols = feature_columns(df)
     data = usable_rows(df, cols)
@@ -146,6 +147,19 @@ def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS, with_sarimax: bool = T
             rows.append({"metric": metric, "model": "sarimax", **s})
             log.info("%-14s %-13s RMSE %.3f  MAE %.3f  R2 %.3f  skill vs naive %+.1f%%",
                      metric, "sarimax", s["rmse"], s["mae"], s["r2"], 100 * s["skill"])
+    if with_lstm:
+        from . import lstm
+
+        naive_rmse = {r["metric"]: r["rmse"] for r in rows if r["model"] == "naive"}
+        for metric, pred in lstm.train_and_predict(train, val, df).items():
+            y_va = val[target_col(metric)].to_numpy()
+            ok = ~np.isnan(pred)
+            s = score(y_va[ok], clip(pred[ok], metric))
+            s["skill"] = 1 - s["rmse"] / naive_rmse[metric]
+            s["coverage"] = float(ok.mean())
+            rows.append({"metric": metric, "model": "lstm", **s})
+            log.info("%-14s %-13s RMSE %.3f  MAE %.3f  R2 %.3f  skill vs naive %+.1f%%",
+                     metric, "lstm", s["rmse"], s["mae"], s["r2"], 100 * s["skill"])
     return pd.DataFrame(rows), models, val, cols   # not rounded: the registry compares exact scores
 
 

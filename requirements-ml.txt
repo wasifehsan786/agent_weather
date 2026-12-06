@@ -1,4 +1,6 @@
 -r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
 matplotlib>=3.8,<4
 scikit-learn>=1.4,<2
 statsmodels>=0.14,<1
+torch>=2.2,<3
