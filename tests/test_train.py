@@ -116,3 +116,21 @@ def test_registry_first_run_registers_second_run_keeps(feats):
     second = train.register_all(mr, results, models, val, cols)
     assert not any(d["registered"] for d in second)
     assert all(len(v) == 1 for v in mr.store.values())
+
+
+def test_window_split_uses_only_the_past(feats):
+    data = train.usable_rows(feats, train.feature_columns(feats))
+    first, last = data["ts"].iloc[24 * 40].date(), data["ts"].iloc[24 * 50].date()
+    tr, va = train.split_time(data, window=(str(first), str(last)))
+    assert va["ts"].min() >= pd.Timestamp(str(first), tz="UTC")
+    assert va["ts"].max() < pd.Timestamp(str(last), tz="UTC") + pd.Timedelta(days=1)
+    assert va["ts"].min() - tr["ts"].max() >= pd.Timedelta(hours=24)
+
+
+def test_winter_report_runs(feats):
+    data = train.usable_rows(feats, train.feature_columns(feats))
+    first, last = data["ts"].iloc[24 * 50].date(), data["ts"].iloc[24 * 60].date()
+    res, _, va, _ = train.train_all(feats, window=(str(first), str(last)),
+                                    with_sarimax=False, with_lstm=False)
+    text = train.winter_summary(res, va)
+    assert "Winter test" in text and "aqi" in text

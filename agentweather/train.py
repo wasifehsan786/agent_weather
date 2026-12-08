@@ -60,11 +60,26 @@ def usable_rows(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     return df[df["has_target"] == 1].dropna(subset=need).sort_values("ts").reset_index(drop=True)
 
 
-def split_time(df: pd.DataFrame, val_days: int = VAL_DAYS, gap_h: int = GAP_H):
-    """Last val_days days = validation; gap_h hours before it are thrown away."""
-    val_start = df["ts"].max() - pd.Timedelta(days=val_days)
+# Extra test on last winter, when Islamabad's AQI is at its worst. Report only: it never
+# changes the registered models.
+WINTER = ("2025-11-01", "2026-02-28")
+
+
+def split_time(df: pd.DataFrame, val_days: int = VAL_DAYS, gap_h: int = GAP_H,
+               window: tuple[str, str] | None = None):
+    """Validation = the last val_days days, or the given (first day, last day) window.
+
+    Training = everything before validation minus a gap_h-hour gap, so no training target
+    (24 h ahead) reaches into the validation period. With a window, data after it is unused.
+    """
+    if window:
+        val_start = pd.Timestamp(window[0], tz="UTC")
+        val_end = pd.Timestamp(window[1], tz="UTC") + pd.Timedelta(days=1)
+        val = df[(df["ts"] >= val_start) & (df["ts"] < val_end)]
+    else:
+        val_start = df["ts"].max() - pd.Timedelta(days=val_days)
+        val = df[df["ts"] >= val_start]
     train = df[df["ts"] < val_start - pd.Timedelta(hours=gap_h)]
-    val = df[df["ts"] >= val_start]
     return train, val
 
 
@@ -112,11 +127,13 @@ DEPLOYABLE = {"ridge", "random_forest"}
 
 
 def train_all(df: pd.DataFrame, val_days: int = VAL_DAYS, with_sarimax: bool = True,
-              with_lstm: bool = True):
+              with_lstm: bool = True, window: tuple[str, str] | None = None):
     """Return (results table, fitted models, validation frame, feature columns)."""
     cols = feature_columns(df)
     data = usable_rows(df, cols)
-    train, val = split_time(data, val_days)
+    train, val = split_time(data, val_days, window=window)
+    if window:   # the statistical and deep models must not see anything after the window
+        df = df[df["ts"] <= val["ts"].max() + pd.Timedelta(hours=24)]
     log.info("Features: %d | train rows: %d (%s to %s) | validation rows: %d (%s to %s)",
              len(cols), len(train), train["ts"].min(), train["ts"].max(),
              len(val), val["ts"].min(), val["ts"].max())
@@ -167,6 +184,19 @@ def best_per_metric(results: pd.DataFrame) -> dict:
     """Lowest validation RMSE among the models we can register and serve."""
     real = results[results["model"].isin(DEPLOYABLE)]
     return {m: g.sort_values("rmse").iloc[0]["model"] for m, g in real.groupby("metric")}
+
+
+def winter_summary(results: pd.DataFrame, val: pd.DataFrame) -> str:
+    """Short text: how hard the window was, and the best model per metric."""
+    lines = [f"Winter test: {len(val)} hours, {val['ts'].min()} to {val['ts'].max()}",
+             f"AQI in the window: mean {val['aqi'].mean():.0f}, "
+             f"share of hours above 150 (unhealthy): {100 * (val['aqi'] > 150).mean():.0f}%"]
+    for metric, g in results.groupby("metric", sort=False):
+        best = g.sort_values("rmse").iloc[0]
+        naive = g[g["model"] == "naive"]["rmse"].iloc[0]
+        lines.append(f"  {metric:<14} best {best['model']:<13} RMSE {best['rmse']:.3f} "
+                     f"(naive {naive:.3f})")
+    return "\n".join(lines)
 
 
 # ---------- Model registry ----------
@@ -240,6 +270,9 @@ def main() -> int:
     parser.add_argument("--features-csv", help="read this CSV instead of Hopsworks (testing)")
     parser.add_argument("--no-register", action="store_true", help="train and report only")
     parser.add_argument("--val-days", type=int, default=VAL_DAYS)
+    parser.add_argument("--winter", action="store_true",
+                        help=f"extra test on last winter {WINTER[0]} to {WINTER[1]}; "
+                             "report only, nothing is registered")
     parser.add_argument("--out", default="train_output")
     args = parser.parse_args()
 
@@ -260,6 +293,16 @@ def main() -> int:
             mr = project.get_model_registry()
     df["ts"] = pd.to_datetime(df["ts"], utc=True)
     log.info("Read %d feature rows", len(df))
+
+    if args.winter:
+        results, _, val, _ = train_all(df, window=WINTER)
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        shown = results.round(4)
+        shown.to_csv(out / "winter_metrics.csv", index=False)
+        print(shown.to_string(index=False))
+        print(winter_summary(results, val))
+        return 0
 
     results, models, val, cols = train_all(df, args.val_days)
     out = Path(args.out)

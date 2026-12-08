@@ -2,6 +2,11 @@ name: Training
 
 on:
   workflow_dispatch:
+    inputs:
+      winter:
+        description: "Only run the extra test on last winter (nothing is registered)"
+        type: boolean
+        default: false
   schedule:
     - cron: "23 1 * * *"   # once a day, 06:23 Islamabad time
 
@@ -17,7 +22,15 @@ jobs:
           cache: pip
       - run: pip install -r requirements-ml.txt
       - name: Train, evaluate, register if better
+        if: ${{ !inputs.winter }}
         run: python -m agentweather.train
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+          HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST }}
+      - name: Winter test (report only)
+        if: ${{ inputs.winter }}
+        run: python -m agentweather.train --winter
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
