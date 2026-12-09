@@ -1,9 +1,8 @@
 name: Table maintenance
 
 on:
+  # Started every night by the Feature pipeline after the 02:00 Islamabad run, or by hand.
   workflow_dispatch:
-  schedule:
-    - cron: "41 21 * * *"   # once a day, 02:41 Islamabad time
 
 # Same group as hourly ingestion, so maintenance never runs while an ingestion run writes.
 concurrency:

@@ -37,9 +37,15 @@ def file_count(fg):
         return None
 
 
-def maintain(fg, vacuum_hours: int = VACUUM_HOURS) -> dict:
-    """Run the four steps on one feature group. A failed step is logged and the rest still run."""
-    report = {"name": fg.name, "files_before": file_count(fg)}
+def maintain(fg, vacuum_hours: int = VACUUM_HOURS, count_files: bool = False) -> dict:
+    """Run the four steps on one feature group. A failed step is logged and the rest still run.
+
+    Counting files re-reads the whole table (about 5 minutes each time), so it is off by
+    default; turn it on with --count-files when you want the numbers.
+    """
+    report = {"name": fg.name}
+    if count_files:
+        report["files_before"] = file_count(fg)
     steps = [
         ("compact", lambda: fg.delta_compact()),
         ("checkpoint", lambda: fg.delta_checkpoint()),
@@ -54,13 +60,17 @@ def maintain(fg, vacuum_hours: int = VACUUM_HOURS) -> dict:
         except Exception as exc:  # noqa: BLE001
             report[step] = f"failed: {type(exc).__name__}: {str(exc)[:200]}"
         log.info("%s %s: %s", fg.name, step, report[step])
-    report["files_after"] = file_count(fg)
+    if count_files:
+        report["files_after"] = file_count(fg)
     return report
 
 
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__,
-                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--count-files", action="store_true",
+                        help="log the number of data files before and after (slow)")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_dotenv()
 
@@ -72,7 +82,7 @@ def main() -> int:
     for name, version in [(config.RAW_FG_NAME, config.RAW_FG_VERSION),
                           (FEATURES_FG_NAME, FEATURES_FG_VERSION)]:
         fg = no_statistics(fs.get_feature_group(name, version=version))
-        reports.append(maintain(fg))
+        reports.append(maintain(fg, count_files=args.count_files))
     for r in reports:
         log.info("SUMMARY %s", r)
     failed = [r["name"] for r in reports

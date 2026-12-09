@@ -71,8 +71,9 @@ def test_replace_only_when_clearly_better():
 
 
 class _FakeEntry:
-    def __init__(self, store, name, metrics):
+    def __init__(self, store, name, metrics, description=""):
         self.store, self.name, self.metrics = store, name, metrics
+        self.description = description
 
     def save(self, folder):
         import shutil
@@ -95,7 +96,7 @@ class _FakeRegistry:
 
         class _Sk:
             def create_model(self, name, metrics, description, input_example):
-                return _FakeEntry(registry.store, name, metrics)
+                return _FakeEntry(registry.store, name, metrics, description)
 
         self.sklearn = _Sk()
 
@@ -109,11 +110,15 @@ class _FakeRegistry:
 def test_registry_first_run_registers_second_run_keeps(feats):
     results, models, val, cols = train.train_all(feats, val_days=10, with_sarimax=False, with_lstm=False)
     mr = _FakeRegistry()
-    first = train.register_all(mr, results, models, val, cols)
+    first, in_use = train.register_all(mr, results, models, val, cols)
+    assert set(in_use) == set(train.METRICS)
     assert all(d["registered"] for d in first)
     assert len(mr.store) == len(train.METRICS)
     # the same models again are not strictly better, so nothing new is saved
-    second = train.register_all(mr, results, models, val, cols)
+    second, kept = train.register_all(mr, results, models, val, cols)
+    # what is in use after "kept the old model" is the model loaded back from the registry
+    fam, model, used_cols = kept["temp_c"]
+    assert fam == in_use["temp_c"][0] and used_cols == cols
     assert not any(d["registered"] for d in second)
     assert all(len(v) == 1 for v in mr.store.values())
 

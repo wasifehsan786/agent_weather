@@ -21,6 +21,9 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write   # to start the nightly table maintenance
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,3 +42,12 @@ jobs:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
           HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST }}
+      # Nightly: after the 21:00 UTC (02:00 Islamabad) ingestion and its features, start the
+      # table maintenance. GitHub's own schedule ran it up to 5 hours late, into later
+      # ingestion runs; starting it here keeps it in the quiet gap after a write.
+      - name: Start nightly table maintenance
+        if: success() && github.event_name == 'workflow_run' && contains(github.event.workflow_run.created_at, 'T21:')
+        run: gh workflow run maintain.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

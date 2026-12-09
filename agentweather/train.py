@@ -214,8 +214,8 @@ def should_replace(new_rmse: float, current_rmse: float | None,
     return current_rmse is None or new_rmse < current_rmse * (1 - min_gain)
 
 
-def current_model_rmse(mr, metric: str, val: pd.DataFrame):
-    """Re-score the registered model on today's validation window. None if there is none."""
+def load_registered(mr, metric: str):
+    """(family, model, feature columns) of the registered model, or None if there is none."""
     try:
         old = mr.get_best_model(model_name(metric), "val_rmse", "min")
         if old is None:
@@ -223,10 +223,23 @@ def current_model_rmse(mr, metric: str, val: pd.DataFrame):
         folder = Path(old.download())
         model = joblib.load(folder / "model.joblib")
         cols = json.loads((folder / "columns.json").read_text())
-        pred = predict(model, val[cols], metric)
-        return score(val[target_col(metric)], pred)["rmse"]
+        family = (getattr(old, "description", "") or "unknown").split()[0]
+        return family, model, cols
     except Exception as exc:  # noqa: BLE001 - no model yet, or an unreadable one
         log.info("No usable registered model for %s (%s).", metric, type(exc).__name__)
+        return None
+
+
+def current_model_rmse(mr, metric: str, val: pd.DataFrame, loaded=None):
+    """Re-score the registered model on today's validation window. None if there is none."""
+    loaded = loaded or load_registered(mr, metric)
+    if loaded is None:
+        return None
+    _, model, cols = loaded
+    try:
+        return score(val[target_col(metric)], predict(model, val[cols], metric))["rmse"]
+    except Exception as exc:  # noqa: BLE001 - e.g. the feature columns changed
+        log.info("Registered model for %s cannot be scored (%s).", metric, type(exc).__name__)
         return None
 
 
@@ -245,23 +258,28 @@ def register(mr, metric: str, family: str, model, cols: list[str], row: pd.Serie
         entry.save(tmp)
 
 
-def register_all(mr, results, models, val, cols) -> list[dict]:
-    decisions = []
+def register_all(mr, results, models, val, cols):
+    """Register where clearly better. Returns (decisions, the model in use per metric)."""
+    decisions, in_use = [], {}
     for metric, family in best_per_metric(results).items():
         row = results[(results["metric"] == metric) & (results["model"] == family)].iloc[0]
         naive_rmse = results[(results["metric"] == metric)
                              & (results["model"] == "naive")].iloc[0]["rmse"]
-        current = current_model_rmse(mr, metric, val)
+        loaded = load_registered(mr, metric)
+        current = current_model_rmse(mr, metric, val, loaded)
         replace = should_replace(float(row["rmse"]), current)
         if replace:
             register(mr, metric, family, models[(metric, family)], cols, row, naive_rmse,
                      val[cols].head(1))
+            in_use[metric] = (family, models[(metric, family)], cols)
+        else:
+            in_use[metric] = loaded
         decisions.append({"metric": metric, "best_family": family, "new_rmse": float(row["rmse"]),
                           "current_rmse": current, "registered": replace})
         log.info("%-14s best=%s new RMSE %.3f vs current %s -> %s", metric, family,
                  row["rmse"], "none" if current is None else f"{current:.3f}",
                  "REGISTERED" if replace else "kept the old model")
-    return decisions
+    return decisions, in_use
 
 
 def main() -> int:
@@ -313,8 +331,21 @@ def main() -> int:
     print(shown.to_string(index=False))
 
     if mr is not None:
-        decisions = register_all(mr, results, models, val, cols)
+        decisions, in_use = register_all(mr, results, models, val, cols)
         pd.DataFrame(decisions).to_csv(out / "registry_decisions.csv", index=False)
+    else:
+        in_use = {m: (f, models[(m, f)], cols) for m, f in best_per_metric(results).items()}
+
+    from . import explain
+
+    table = explain.explain(in_use, val)
+    if len(table):
+        table.round(6).to_csv(out / "shap_importance.csv", index=False)
+        explain.by_group(table).round(4).to_csv(out / "shap_by_group.csv", index=False)
+        if mr is not None:
+            explain.save(project.get_feature_store(), table, pd.Timestamp.now(tz="UTC"))
+            log.info("Saved SHAP importance for %d metrics to Hopsworks.",
+                     table["metric"].nunique())
     return 0
 
 
