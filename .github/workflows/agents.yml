@@ -1,0 +1,41 @@
+name: Agents
+
+on:
+  workflow_run:
+    workflows: ["Feature pipeline"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: agents
+  cancel-in-progress: false
+
+jobs:
+  agents:
+    # Only after a successful feature run (or when started by hand).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_HOST: ${{ secrets.HOPSWORKS_HOST }}
+      AW_MODEL_CACHE: .model_cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-agents.txt
+      # Models are downloaded only when a new version was registered: the cache key is the
+      # list of model versions in use.
+      - name: Which model versions are in use
+        run: python -m agentweather.forecast --versions > models.lock && cat models.lock
+      - uses: actions/cache@v4
+        with:
+          path: .model_cache
+          key: models-${{ hashFiles('models.lock') }}
+          restore-keys: models-
+      - name: Forecast Agent
+        run: python -m agentweather.forecast

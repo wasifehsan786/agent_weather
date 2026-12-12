@@ -214,10 +214,24 @@ def should_replace(new_rmse: float, current_rmse: float | None,
     return current_rmse is None or new_rmse < current_rmse * (1 - min_gain)
 
 
-def load_registered(mr, metric: str):
-    """(family, model, feature columns) of the registered model, or None if there is none."""
+def latest_model(mr, metric: str):
+    """The model in use = the NEWEST registered version, or None.
+
+    Not get_best_model(): each version's val_rmse was measured on a different validation
+    window, so those numbers cannot be compared. A new version is only registered when it
+    beat the previous one on the same window, so the newest version is the best one.
+    """
     try:
-        old = mr.get_best_model(model_name(metric), "val_rmse", "min")
+        versions = mr.get_models(model_name(metric)) or []
+    except Exception:  # noqa: BLE001 - no model with this name yet
+        return None
+    return max(versions, key=lambda m: m.version) if versions else None
+
+
+def load_registered(mr, metric: str):
+    """(family, model, feature columns) of the model in use, or None if there is none."""
+    try:
+        old = latest_model(mr, metric)
         if old is None:
             return None
         folder = Path(old.download())
@@ -246,7 +260,7 @@ def current_model_rmse(mr, metric: str, val: pd.DataFrame, loaded=None):
 def register(mr, metric: str, family: str, model, cols: list[str], row: pd.Series,
              naive_rmse: float, example: pd.DataFrame) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        joblib.dump(model, Path(tmp) / "model.joblib")
+        joblib.dump(model, Path(tmp) / "model.joblib", compress=3)   # ~3x smaller
         (Path(tmp) / "columns.json").write_text(json.dumps(cols))
         entry = mr.sklearn.create_model(
             name=model_name(metric),

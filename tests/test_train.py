@@ -82,6 +82,7 @@ class _FakeEntry:
         shutil.copytree(folder, keep, dirs_exist_ok=True)
         self.path = keep
         self.store.setdefault(self.name, []).append(self)
+        self.version = len(self.store[self.name])
 
     def download(self):
         return self.path
@@ -100,11 +101,8 @@ class _FakeRegistry:
 
         self.sklearn = _Sk()
 
-    def get_best_model(self, name, metric, direction):
-        entries = self.store.get(name)
-        if not entries:
-            return None
-        return min(entries, key=lambda e: e.metrics[metric])
+    def get_models(self, name):
+        return list(self.store.get(name, []))
 
 
 def test_registry_first_run_registers_second_run_keeps(feats):
@@ -139,3 +137,12 @@ def test_winter_report_runs(feats):
                                     with_sarimax=False, with_lstm=False)
     text = train.winter_summary(res, va)
     assert "Winter test" in text and "aqi" in text
+
+
+def test_model_in_use_is_the_newest_version_not_the_lowest_old_score(tmp_path):
+    mr = _FakeRegistry()
+    for rmse in (1.0, 1.2):          # v2 scored on a harder window, but it beat v1 there
+        mr.sklearn.create_model("aw_temp_c_24h", {"val_rmse": rmse}, "ridge x",
+                                None).save(str(tmp_path))
+    assert train.latest_model(mr, "temp_c").version == 2
+    assert train.latest_model(mr, "aqi") is None

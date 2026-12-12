@@ -74,15 +74,25 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_dotenv()
 
+    from .explain import EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION
     from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
+    from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION
     from .hopsworks_login import login, no_statistics
 
     fs = login().get_feature_store()
     reports = []
     for name, version in [(config.RAW_FG_NAME, config.RAW_FG_VERSION),
-                          (FEATURES_FG_NAME, FEATURES_FG_VERSION)]:
-        fg = no_statistics(fs.get_feature_group(name, version=version))
-        reports.append(maintain(fg, count_files=args.count_files))
+                          (FEATURES_FG_NAME, FEATURES_FG_VERSION),
+                          (LEDGER_FG_NAME, LEDGER_FG_VERSION),
+                          (EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION)]:
+        try:
+            fg = fs.get_feature_group(name, version=version)
+        except Exception as exc:  # noqa: BLE001 - a table that does not exist yet
+            log.info("Skipping %s: %s", name, type(exc).__name__)
+            continue
+        if fg is None:
+            continue
+        reports.append(maintain(no_statistics(fg), count_files=args.count_files))
     for r in reports:
         log.info("SUMMARY %s", r)
     failed = [r["name"] for r in reports
