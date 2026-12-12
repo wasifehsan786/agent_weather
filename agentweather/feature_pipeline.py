@@ -53,7 +53,9 @@ def main() -> int:
 
     fs = _login()
     raw_fg = fs.get_feature_group(config.RAW_FG_NAME, version=config.RAW_FG_VERSION)
-    raw = raw_fg.read()
+    from .hopsworks_login import read_with_retry
+
+    raw = read_with_retry(raw_fg)
     raw = raw[raw["city"] == config.CITY.name]
     log.info("Read %d raw rows", len(raw))
     if raw.empty:

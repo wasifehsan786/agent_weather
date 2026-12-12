@@ -305,8 +305,10 @@ def main() -> int:
         from .hopsworks_login import login
 
         project = login()
-        df = project.get_feature_store().get_feature_group(
-            FEATURES_FG_NAME, version=FEATURES_FG_VERSION).read()
+        from .hopsworks_login import read_with_retry
+
+        df = read_with_retry(project.get_feature_store().get_feature_group(
+            FEATURES_FG_NAME, version=FEATURES_FG_VERSION))
         if not args.no_register:
             mr = project.get_model_registry()
     df["ts"] = pd.to_datetime(df["ts"], utc=True)

@@ -144,7 +144,9 @@ def _feature_group():
 def read_raw(fg) -> pd.DataFrame:
     """All existing raw rows, or an empty frame for a new table."""
     try:
-        raw = fg.read()
+        from .hopsworks_login import read_with_retry
+
+        raw = read_with_retry(fg)
         raw["ts"] = pd.to_datetime(raw["ts"], utc=True)
         return raw
     except Exception as exc:  # noqa: BLE001 - empty table or first run

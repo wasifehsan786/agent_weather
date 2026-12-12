@@ -133,7 +133,9 @@ def main() -> int:
     from .ingest import _insert_with_retry
 
     fg = _feature_group()
-    raw = fg.read()
+    from .hopsworks_login import read_with_retry
+
+    raw = read_with_retry(fg)
     log.info("Read %d existing raw rows.", len(raw))
 
     buffer: list[pd.DataFrame] = []

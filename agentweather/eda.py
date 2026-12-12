@@ -238,7 +238,10 @@ def main() -> int:
         from .feature_pipeline import _login
 
         fs = _login()
-        raw = fs.get_feature_group(config.RAW_FG_NAME, version=config.RAW_FG_VERSION).read()
+        from .hopsworks_login import read_with_retry
+
+        raw = read_with_retry(
+            fs.get_feature_group(config.RAW_FG_NAME, version=config.RAW_FG_VERSION))
     log.info("Read %d raw rows", len(raw))
 
     text = run(raw, Path(args.out))

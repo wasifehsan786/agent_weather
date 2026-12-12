@@ -50,3 +50,25 @@ def no_statistics(fg):
         log.warning("Could not change statistics setting for %s: %s",
                     getattr(fg, "name", "?"), type(exc).__name__)
     return fg
+
+
+READ_ATTEMPTS = 4
+READ_WAIT_S = 30.0
+
+
+def read_with_retry(fg, attempts: int = READ_ATTEMPTS, wait_s: float = READ_WAIT_S):
+    """fg.read() with retries.
+
+    Why: Hopsworks' query service sometimes fails for a moment ("release unlocked lock",
+    "No files found that match the pattern" while a table is being rewritten). Seen on
+    10-11 Dec 2026: three feature runs failed this way, while the next try minutes later worked.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return fg.read()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Reading %s failed (attempt %d/%d): %s", getattr(fg, "name", "?"),
+                        attempt, attempts, str(exc)[:160])
+            if attempt == attempts:
+                raise
+            time.sleep(wait_s * attempt)

@@ -83,3 +83,19 @@ def test_no_statistics_never_raises():
             raise RuntimeError("api down")
 
     hopsworks_login.no_statistics(Broken())
+
+
+def test_read_with_retry_recovers(monkeypatch):
+    monkeypatch.setattr(hopsworks_login.time, "sleep", lambda s: None)
+
+    class FG:
+        name, n = "weather_features", 0
+
+        def read(self):
+            self.n += 1
+            if self.n < 3:
+                raise RuntimeError("release unlocked lock")
+            return "rows"
+
+    fg = FG()
+    assert hopsworks_login.read_with_retry(fg) == "rows" and fg.n == 3
