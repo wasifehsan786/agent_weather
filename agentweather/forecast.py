@@ -21,7 +21,6 @@ import os
 import sys
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
@@ -63,6 +62,8 @@ def load_model(handle) -> tuple:
         if nested and nested[0].parent != folder:
             for f in nested[0].parent.iterdir():
                 f.rename(folder / f.name)
+    import joblib  # only here: other jobs import this module's table names without scikit-learn
+
     family = (getattr(handle, "description", "") or "unknown").split()[0]
     model = joblib.load(folder / "model.joblib")
     cols = json.loads((folder / "columns.json").read_text())
