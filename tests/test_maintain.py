@@ -49,5 +49,7 @@ def test_table_names_import_without_ml_packages():
     code = ("import sys; sys.modules['joblib'] = None; sys.modules['sklearn'] = None\n"
             "from agentweather.forecast import LEDGER_FG_NAME\n"
             "from agentweather.explain import EXPLAIN_FG_NAME\n"
-            "from agentweather.feature_pipeline import FEATURES_FG_NAME\n")
+            "from agentweather.feature_pipeline import FEATURES_FG_NAME\n"
+            "from agentweather.alerts import ALERTS_FG_NAME\n"
+            "from agentweather.agents import CALL_LOG_FG, FAILURE_LOG_FG\n")
     subprocess.run([sys.executable, "-c", code], check=True)

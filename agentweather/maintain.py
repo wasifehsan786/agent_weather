@@ -74,6 +74,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_dotenv()
 
+    from .agents import CALL_LOG_FG, FAILURE_LOG_FG
+    from .alerts import ALERTS_FG_NAME, ALERTS_FG_VERSION
     from .explain import EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION
     from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
     from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION
@@ -84,7 +86,9 @@ def main() -> int:
     for name, version in [(config.RAW_FG_NAME, config.RAW_FG_VERSION),
                           (FEATURES_FG_NAME, FEATURES_FG_VERSION),
                           (LEDGER_FG_NAME, LEDGER_FG_VERSION),
-                          (EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION)]:
+                          (EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION),
+                          (ALERTS_FG_NAME, ALERTS_FG_VERSION),
+                          CALL_LOG_FG, FAILURE_LOG_FG]:
         try:
             fg = fs.get_feature_group(name, version=version)
         except Exception as exc:  # noqa: BLE001 - a table that does not exist yet

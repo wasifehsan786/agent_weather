@@ -37,5 +37,7 @@ jobs:
           path: .model_cache
           key: models-${{ hashFiles('models.lock') }}
           restore-keys: models-
-      - name: Forecast Agent
-        run: python -m agentweather.forecast
+      - name: Forecast Agent, then Alert Agent
+        run: python -m agentweather.agents
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
