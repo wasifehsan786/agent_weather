@@ -87,13 +87,18 @@ def test_llm_answer_is_used_when_valid_and_rejected_when_it_drops_the_value(monk
     assert "does not contain the value" in check(bad)
 
 
-def test_same_hazards_reuse_the_previous_text():
+def test_same_hazards_reuse_the_previous_llm_text_but_retry_after_a_template(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     h = alerts.evaluate(alerts.next_24h(_ledger({"aqi": [160] * 24}), NOW))
-    first = alerts.build_rows(h, [alerts.template_text(h[0])], "template", "islamabad",
+    first = alerts.build_rows(h, [alerts.template_text(h[0])], "llm", "islamabad",
                               NOW, None)
     assert first["is_new"].tolist() == [1]
     texts, source = alerts.write_texts(h, llm.CallLog(), "islamabad", first)
     assert source == "reused"
+    from_template = first.assign(text_source="template")
+    calls = llm.CallLog()
+    _, source2 = alerts.write_texts(h, calls, "islamabad", from_template)
+    assert source2 == "template" and len(calls.rows) == 1      # the LLM was tried again
     again = alerts.build_rows(h, texts, source, "islamabad", NOW, first)
     assert again["is_new"].tolist() == [0]
 

@@ -219,8 +219,10 @@ def write_texts(hazards: list[dict], calls: CallLog, city: str,
     """Texts per hazard and where they came from: 'reused', 'llm' or 'template'."""
     if not hazards:
         return [], "none"
+    # Reuse only LLM-written text: after a fallback template, try the LLM again.
     if previous is not None and len(previous) and \
-            previous["signature"].iloc[0] == signature(hazards):
+            previous["signature"].iloc[0] == signature(hazards) and \
+            previous["text_source"].iloc[0] in ("llm", "reused"):
         prev = previous.set_index(["metric", "kind"])
         out = []
         for h in hazards:
