@@ -76,10 +76,11 @@ def run_alerts(fs, now, calls):
     hazards = alerts.evaluate(window)
     prev = previous_alerts(read_since(fs, (alerts.ALERTS_FG_NAME, alerts.ALERTS_FG_VERSION),
                                       "issued_ts", now - pd.Timedelta(hours=3)), now)
-    texts, source = alerts.write_texts(hazards, calls, config.CITY.name, prev)
-    rows = alerts.build_rows(hazards, texts, source, config.CITY.name, now, prev)
-    log.info("Alert Agent: %d forecast hours checked, %d hazards, text from %s.",
-             window["target_ts"].nunique() if len(window) else 0, len(hazards), source)
+    texts, source, reused = alerts.write_texts(hazards, calls, config.CITY.name, prev)
+    rows = alerts.build_rows(hazards, texts, source, config.CITY.name, now, prev, reused)
+    log.info("Alert Agent: %d forecast hours checked, %d hazards, text from %s%s.",
+             window["target_ts"].nunique() if len(window) else 0, len(hazards), source,
+             " (reused from the last run)" if reused else "")
     for r in rows.itertuples():
         log.info("ALERT %-9s %-32s %s %.1f%s", r.level.upper(), r.hazard, r.metric, r.value,
                  " (NEW)" if r.is_new else "")

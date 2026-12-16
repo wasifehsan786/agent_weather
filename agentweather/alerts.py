@@ -18,7 +18,7 @@ from .llm import CallLog, generate_json
 log = logging.getLogger("agentweather.alerts")
 
 ALERTS_FG_NAME = "alerts"
-ALERTS_FG_VERSION = 1
+ALERTS_FG_VERSION = 2   # v2 adds the "reused" column (v1 held only the first test runs)
 AUDIENCES = ["general_public", "sensitive_groups", "outdoor_workers"]
 LEVELS = {"advisory": 1, "warning": 2, "danger": 3, "emergency": 4}
 
@@ -215,28 +215,33 @@ def signature(hazards: list[dict]) -> str:
 
 
 def write_texts(hazards: list[dict], calls: CallLog, city: str,
-                previous: pd.DataFrame | None = None) -> tuple[list[dict], str]:
-    """Texts per hazard and where they came from: 'reused', 'llm' or 'template'."""
+                previous: pd.DataFrame | None = None) -> tuple[list[dict], str, bool]:
+    """(texts per hazard, who wrote them: 'llm' or 'template', reused from the last run?).
+
+    Text is reused only when the hazards are unchanged AND the LLM wrote it; after a
+    template fallback the LLM is tried again on the next run.
+    """
     if not hazards:
-        return [], "none"
-    # Reuse only LLM-written text: after a fallback template, try the LLM again.
+        return [], "none", False
     if previous is not None and len(previous) and \
             previous["signature"].iloc[0] == signature(hazards) and \
-            previous["text_source"].iloc[0] in ("llm", "reused"):
+            previous["text_source"].iloc[0] == "llm":
         prev = previous.set_index(["metric", "kind"])
         out = []
         for h in hazards:
             r = prev.loc[(h["metric"], h["kind"])]
             out.append({a: r[a] for a in AUDIENCES})
-        return out, "reused"
+        return out, "llm", True
     answer = generate_json(_prompt(hazards, city), "alert", calls, _validator(hazards))
     if answer:
         by_id = {item["id"]: item for item in answer["alerts"]}
-        return [{a: by_id[i][a] for a in AUDIENCES} for i in range(len(hazards))], "llm"
-    return [template_text(h) for h in hazards], "template"
+        return ([{a: by_id[i][a] for a in AUDIENCES} for i in range(len(hazards))],
+                "llm", False)
+    return [template_text(h) for h in hazards], "template", False
 
 
-def build_rows(hazards, texts, source, city, issued, previous) -> pd.DataFrame:
+def build_rows(hazards, texts, source, city, issued, previous,
+               reused: bool = False) -> pd.DataFrame:
     prev_levels = {} if previous is None or not len(previous) else \
         {(r.metric, r.kind): LEVELS[r.level] for r in previous.itertuples()}
     rows = []
@@ -246,6 +251,6 @@ def build_rows(hazards, texts, source, city, issued, previous) -> pd.DataFrame:
                      "kind": h["kind"], "level": h["level"], "severity": LEVELS[h["level"]],
                      "hazard": h["hazard"], "value": h["value"], "threshold": h["threshold"],
                      "peak_ts": pd.Timestamp(h["peak_ts"]), "rule": h["source"],
-                     "is_new": int(new), "text_source": source,
+                     "is_new": int(new), "text_source": source, "reused": int(reused),
                      "signature": signature(hazards), **t})
     return pd.DataFrame(rows)

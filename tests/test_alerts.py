@@ -67,8 +67,8 @@ def test_falls_back_to_template_without_a_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     h = alerts.evaluate(alerts.next_24h(_ledger({"aqi": [160] * 24}), NOW))
     calls = llm.CallLog()
-    texts, source = alerts.write_texts(h, calls, "islamabad")
-    assert source == "template" and "160" in texts[0]["general_public"]
+    texts, source, reused = alerts.write_texts(h, calls, "islamabad")
+    assert source == "template" and not reused and "160" in texts[0]["general_public"]
     assert calls.failures()["status"].tolist() == ["no_key"]
 
 
@@ -93,14 +93,18 @@ def test_same_hazards_reuse_the_previous_llm_text_but_retry_after_a_template(mon
     first = alerts.build_rows(h, [alerts.template_text(h[0])], "llm", "islamabad",
                               NOW, None)
     assert first["is_new"].tolist() == [1]
-    texts, source = alerts.write_texts(h, llm.CallLog(), "islamabad", first)
-    assert source == "reused"
+    texts, source, reused = alerts.write_texts(h, llm.CallLog(), "islamabad", first)
+    assert source == "llm" and reused
+    again = alerts.build_rows(h, texts, source, "islamabad", NOW, first, reused)
+    assert again["is_new"].tolist() == [0] and again["reused"].tolist() == [1]
+    # a reused row still counts as LLM text, so it can be reused again
+    _, s3, r3 = alerts.write_texts(h, llm.CallLog(), "islamabad", again)
+    assert s3 == "llm" and r3
+    # after a template, the LLM is tried again
     from_template = first.assign(text_source="template")
     calls = llm.CallLog()
-    _, source2 = alerts.write_texts(h, calls, "islamabad", from_template)
-    assert source2 == "template" and len(calls.rows) == 1      # the LLM was tried again
-    again = alerts.build_rows(h, texts, source, "islamabad", NOW, first)
-    assert again["is_new"].tolist() == [0]
+    _, source2, reused2 = alerts.write_texts(h, calls, "islamabad", from_template)
+    assert source2 == "template" and not reused2 and len(calls.rows) == 1
 
 
 def test_previous_run_must_be_recent():
