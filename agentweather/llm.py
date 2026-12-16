@@ -19,7 +19,10 @@ log = logging.getLogger("agentweather.llm")
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # Tried in order; the first model that answers is used. Override with GEMINI_MODEL.
-MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]
+# (gemini-2.5-flash is no longer offered to new keys, Dec 2026.)
+MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+BUSY_STATUS = {429, 503}   # "high demand" / rate limit: wait once, then try again
+BUSY_WAIT_S = 8
 TIMEOUT_S = 40
 MAX_PROMPT_LOG = 4000      # characters kept in the log, so one row stays small
 
@@ -73,6 +76,10 @@ def generate_json(prompt: str, agent: str, calls: CallLog, validate) -> dict | N
         try:
             resp = requests.post(API.format(model=model), json=body, timeout=TIMEOUT_S,
                                  headers={"x-goog-api-key": key})
+            if resp.status_code in BUSY_STATUS:
+                time.sleep(BUSY_WAIT_S)
+                resp = requests.post(API.format(model=model), json=body, timeout=TIMEOUT_S,
+                                     headers={"x-goog-api-key": key})
             if not resp.ok:
                 status = "http_error"
                 error = f"HTTP {resp.status_code}: {' '.join(resp.text.split())[:200]}"

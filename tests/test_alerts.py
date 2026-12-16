@@ -118,12 +118,15 @@ def test_llm_call_is_logged_with_status_and_latency(monkeypatch):
     class Resp:
         ok, status_code, text = False, 429, "quota exceeded"
 
+    posts = []
     monkeypatch.setenv("GEMINI_API_KEY", "k")
-    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: Resp())
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: posts.append(1) or Resp())
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
     calls = llm.CallLog()
     assert llm.generate_json("hi", "alert", calls, lambda o: None) is None
     df = calls.frame()
     assert len(df) == len(llm.MODELS) and set(df["status"]) == {"http_error"}
+    assert len(posts) == 2 * len(llm.MODELS)        # each busy model was tried twice
     assert "HTTP 429" in df["error"].iloc[0] and "k" not in df["prompt"].iloc[0]
     assert len(agents.log_frame(calls)["call_id"].unique()) == len(df)
 
@@ -143,3 +146,18 @@ def test_key_is_trimmed_and_never_appears_in_the_log(monkeypatch):
     assert seen["key"] == "AQ.SECRETKEY123"
     text = calls.frame().to_string()
     assert "SECRET" not in text and "AQ.SEC" not in text and "<key hidden>" in text
+
+
+def test_a_good_answer_is_returned(monkeypatch):
+    class Resp:
+        ok, status_code = True, 200
+        text = ""
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": '{"x": 1}'}]}}]}
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: Resp())
+    calls = llm.CallLog()
+    assert llm.generate_json("hi", "alert", calls, lambda o: None) == {"x": 1}
+    assert calls.frame()["status"].tolist() == ["ok"]
