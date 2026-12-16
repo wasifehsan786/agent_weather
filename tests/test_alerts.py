@@ -117,3 +117,20 @@ def test_llm_call_is_logged_with_status_and_latency(monkeypatch):
     assert len(df) == len(llm.MODELS) and set(df["status"]) == {"http_error"}
     assert "HTTP 429" in df["error"].iloc[0] and "k" not in df["prompt"].iloc[0]
     assert len(agents.log_frame(calls)["call_id"].unique()) == len(df)
+
+
+def test_key_is_trimmed_and_never_appears_in_the_log(monkeypatch):
+    seen = {}
+
+    def boom(url, json, timeout, headers):
+        seen["key"] = headers["x-goog-api-key"]
+        raise llm.requests.exceptions.InvalidHeader(
+            f"Invalid header value: {headers['x-goog-api-key']!r}")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.SECRETKEY123\n")
+    monkeypatch.setattr(llm.requests, "post", boom)
+    calls = llm.CallLog()
+    llm.generate_json("hi", "alert", calls, lambda o: None)
+    assert seen["key"] == "AQ.SECRETKEY123"
+    text = calls.frame().to_string()
+    assert "SECRET" not in text and "AQ.SEC" not in text and "<key hidden>" in text

@@ -46,12 +46,19 @@ def _models() -> list[str]:
     return ([first] if first else []) + [m for m in MODELS if m != first]
 
 
+def _hide_key(message: str, key: str) -> str:
+    """Remove the key, or any start of it, from a message (some errors quote the header)."""
+    if key and key[:6] in message:
+        message = message[:message.index(key[:6])] + "<key hidden>"
+    return message
+
+
 def generate_json(prompt: str, agent: str, calls: CallLog, validate) -> dict | None:
     """Ask the LLM for a JSON object. Returns it if `validate(obj)` passes, else None.
 
     validate(obj) returns an error message (str) when the answer is not usable, else None.
     """
-    key = os.environ.get("GEMINI_API_KEY")
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()   # pasted keys often end in a newline
     if not key:
         calls.add(ts=pd.Timestamp.now(tz="UTC"), agent=agent, model="none",
                   prompt=prompt[:MAX_PROMPT_LOG], response="", latency_ms=0,
@@ -84,6 +91,7 @@ def generate_json(prompt: str, agent: str, calls: CallLog, validate) -> dict | N
             status, error = "timeout", f"no answer within {TIMEOUT_S} s"
         except (requests.RequestException, ValueError) as exc:
             status, error = "error", f"{type(exc).__name__}: {str(exc)[:200]}"
+        error = _hide_key(error, key)
         latency = int((time.monotonic() - start) * 1000)
         calls.add(ts=pd.Timestamp.now(tz="UTC"), agent=agent, model=model,
                   prompt=prompt[:MAX_PROMPT_LOG], response=text[:MAX_PROMPT_LOG],
