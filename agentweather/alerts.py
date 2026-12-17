@@ -118,6 +118,8 @@ TEMPLATES = {
 
 def next_24h(ledger: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
     """Newest forecast per (metric, target hour) for targets in the next 24 hours."""
+    if ledger is None or ledger.empty or "target_ts" not in ledger:
+        return pd.DataFrame(columns=["metric", "value", "target_ts", "issued_ts", "base_ts"])
     df = ledger.copy()
     for c in ("target_ts", "issued_ts", "base_ts"):
         df[c] = pd.to_datetime(df[c], utc=True)

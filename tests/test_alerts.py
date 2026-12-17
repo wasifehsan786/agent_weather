@@ -161,3 +161,8 @@ def test_a_good_answer_is_returned(monkeypatch):
     calls = llm.CallLog()
     assert llm.generate_json("hi", "alert", calls, lambda o: None) == {"x": 1}
     assert calls.frame()["status"].tolist() == ["ok"]
+
+
+def test_unreadable_ledger_gives_an_empty_window_not_a_crash():
+    assert alerts.next_24h(pd.DataFrame(), NOW).empty
+    assert alerts.evaluate(alerts.next_24h(pd.DataFrame(), NOW)) == []

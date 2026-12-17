@@ -66,12 +66,15 @@ def log_frame(calls) -> pd.DataFrame:
     return df
 
 
-def run_alerts(fs, now, calls):
+def run_alerts(fs, now, calls, current=None):
+    """current: this run's forecast rows, always included (the ledger read can fail)."""
     from . import alerts
     from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION
 
     ledger = read_since(fs, (LEDGER_FG_NAME, LEDGER_FG_VERSION), "base_ts",
                         now - pd.Timedelta(hours=30))
+    if current is not None and len(current):
+        ledger = pd.concat([ledger, current], ignore_index=True)
     window = alerts.next_24h(ledger, now)
     hazards = alerts.evaluate(window)
     prev = previous_alerts(read_since(fs, (alerts.ALERTS_FG_NAME, alerts.ALERTS_FG_VERSION),
@@ -106,9 +109,9 @@ def main() -> int:
     calls = CallLog()
     failed = False
 
-    forecast.run(project, now)
+    rows = forecast.run(project, now)
     try:
-        run_alerts(fs, now, calls)
+        run_alerts(fs, now, calls, rows)
     except Exception:  # noqa: BLE001 - still write the call log below
         log.exception("Alert Agent failed.")
         failed = True
