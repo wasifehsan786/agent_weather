@@ -1,6 +1,8 @@
 """Run the agents once (hourly, after the feature pipeline).
 
-  Forecast Agent -> Forecast Ledger -> Alert Agent -> alerts, agent call log, failure log
+  Forecast Agent -> Forecast Ledger -> Alert Agent -> alerts
+                                    -> Weather Report Agent (daily / after a new alert)
+  and every LLM call -> agent call log (+ failure log)
 
   python -m agentweather.agents
 """
@@ -92,7 +94,29 @@ def run_alerts(fs, now, calls, current=None):
                     ["city", "issued_ts", "metric", "kind"], "issued_ts",
                     "Alert Agent output: hazards from fixed rules with texts for three "
                     "audiences.")
-    return rows
+    return rows, window
+
+
+def run_report(fs, now, calls, window, alert_rows):
+    """Weather Report Agent: writes a report when one is due (daily, or after a new alert)."""
+    from . import report
+
+    previous = read_since(fs, (report.REPORTS_FG_NAME, report.REPORTS_FG_VERSION),
+                          "issued_ts", now - pd.Timedelta(hours=30))
+    new_alert = alert_rows is not None and len(alert_rows) and \
+        bool(alert_rows["is_new"].astype(int).any())
+    reason = report.due(now, previous, bool(new_alert))
+    if reason is None:
+        log.info("Weather Report Agent: no report due.")
+        return None
+    f = report.facts(window, alert_rows, config.CITY.name)
+    text, source = report.write(f, reason, calls)
+    row = report.build_row(text, source, reason, f, config.CITY.name, now)
+    write_table(fs, (report.REPORTS_FG_NAME, report.REPORTS_FG_VERSION), row,
+                ["city", "issued_ts"], "issued_ts",
+                "Weather Report Agent: news-style reports (daily and after new alerts).")
+    log.info("Weather Report Agent (%s, text from %s): %s", reason, source, text["headline"])
+    return row
 
 
 def main() -> int:
@@ -110,11 +134,18 @@ def main() -> int:
     failed = False
 
     rows = forecast.run(project, now)
+    alert_rows, window = None, None
     try:
-        run_alerts(fs, now, calls, rows)
+        alert_rows, window = run_alerts(fs, now, calls, rows)
     except Exception:  # noqa: BLE001 - still write the call log below
         log.exception("Alert Agent failed.")
         failed = True
+    if window is not None:
+        try:
+            run_report(fs, now, calls, window, alert_rows)
+        except Exception:  # noqa: BLE001
+            log.exception("Weather Report Agent failed.")
+            failed = True
 
     logs = log_frame(calls)
     if len(logs):

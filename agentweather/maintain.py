@@ -76,6 +76,7 @@ def main() -> int:
 
     from .agents import CALL_LOG_FG, FAILURE_LOG_FG
     from .alerts import ALERTS_FG_NAME, ALERTS_FG_VERSION
+    from .report import REPORTS_FG_NAME, REPORTS_FG_VERSION
     from .explain import EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION
     from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
     from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION
@@ -88,7 +89,8 @@ def main() -> int:
                           (LEDGER_FG_NAME, LEDGER_FG_VERSION),
                           (EXPLAIN_FG_NAME, EXPLAIN_FG_VERSION),
                           (ALERTS_FG_NAME, ALERTS_FG_VERSION),
-                          CALL_LOG_FG, FAILURE_LOG_FG]:
+                          CALL_LOG_FG, FAILURE_LOG_FG,
+                          (REPORTS_FG_NAME, REPORTS_FG_VERSION)]:
         try:
             fg = fs.get_feature_group(name, version=version)
         except Exception as exc:  # noqa: BLE001 - a table that does not exist yet
