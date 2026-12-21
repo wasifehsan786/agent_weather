@@ -2,6 +2,7 @@
 
   Forecast Agent -> Forecast Ledger -> Alert Agent -> alerts
                                     -> Weather Report Agent (daily / after a new alert)
+  Drift Agent (daily): data drift + model drift -> drift log -> alert team / retrain
   and every LLM call -> agent call log (+ failure log)
 
   python -m agentweather.agents
@@ -119,6 +120,56 @@ def run_report(fs, now, calls, window, alert_rows):
     return row
 
 
+def run_drift(project, fs, now):
+    """Drift Agent, once a day. Writes the drift log and drift_action.json for the workflow."""
+    import json
+
+    from . import drift
+    from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
+    from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION, models_in_use
+    from .hopsworks_login import read_with_retry
+
+    history = read_since(fs, (drift.DRIFT_FG_NAME, drift.DRIFT_FG_VERSION), "ts",
+                         now - pd.Timedelta(days=3))
+    last_check = last_retrain = None
+    if len(history):
+        history["ts"] = pd.to_datetime(history["ts"], utc=True)
+        last_check = history["ts"].max()
+        asked = history[history["action"].str.contains("retraining requested", na=False)
+                        & ~history["action"].str.contains("already", na=False)]
+        last_retrain = asked["ts"].max() if len(asked) else None
+    if not drift.due(now, last_check):
+        log.info("Drift Agent: not due.")
+        return None
+
+    feats = read_with_retry(fs.get_feature_group(FEATURES_FG_NAME,
+                                                 version=FEATURES_FG_VERSION))
+    ledger = read_since(fs, (LEDGER_FG_NAME, LEDGER_FG_VERSION), "base_ts",
+                        now - pd.Timedelta(days=drift.LIVE_DAYS + 2))
+    usual = {}
+    for metric, handle in models_in_use(project.get_model_registry(),
+                                        drift.MODEL_METRICS).items():
+        val = (getattr(handle, "training_metrics", None) or {}).get("val_rmse")
+        if val:
+            usual[metric] = float(val)
+    checks = drift.data_drift(feats, now)
+    if len(ledger):
+        checks += drift.model_drift(ledger, feats, usual, now)
+    rows, action = drift.decide(checks, last_retrain, now)
+    rows["samples"] = rows["samples"].astype("int64")
+    rows["drifted"] = rows["drifted"].astype("int64")
+    write_table(fs, (drift.DRIFT_FG_NAME, drift.DRIFT_FG_VERSION), rows,
+                ["ts", "metric", "drift_type"], "ts",
+                "Drift log: every drift check with its score, threshold and action.")
+    for r in rows.itertuples():
+        log.info("DRIFT %-5s %-14s score %6.3f (threshold %s, %d hours)%s", r.drift_type,
+                 r.metric, r.score, r.threshold, r.samples,
+                 "  -> " + r.action if r.drifted else "")
+    with open("drift_action.json", "w", encoding="utf-8") as fh:
+        json.dump(action, fh)
+    return rows
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_dotenv()
@@ -146,6 +197,12 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             log.exception("Weather Report Agent failed.")
             failed = True
+
+    try:
+        run_drift(project, fs, now)
+    except Exception:  # noqa: BLE001
+        log.exception("Drift Agent failed.")
+        failed = True
 
     logs = log_frame(calls)
     if len(logs):

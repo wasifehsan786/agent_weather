@@ -16,6 +16,10 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write   # Drift Agent: start an extra training run
+      issues: write    # Drift Agent: alert the team
     env:
       HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
       HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
@@ -37,7 +41,25 @@ jobs:
           path: .model_cache
           key: models-${{ hashFiles('models.lock') }}
           restore-keys: models-
-      - name: Forecast Agent, then Alert Agent
+      - name: Forecast, Alert, Weather Report and Drift agents
         run: python -m agentweather.agents
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # The Drift Agent writes drift_action.json when it ran today.
+      - name: Drift actions (alert the team, extra training)
+        if: always() && hashFiles('drift_action.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat drift_action.json
+          if [ "$(jq -r .alert drift_action.json)" = "true" ]; then
+            body="Drift detected on $(date -u '+%Y-%m-%d %H:%M UTC'): $(jq -r .summary drift_action.json). Details are in the drift log (Hopsworks feature group drift_log)."
+            gh label create drift --color B60205 --description "Drift Agent" 2>/dev/null || true
+            open=$(gh issue list --label drift --state open --json number --jq '.[0].number')
+            if [ -n "$open" ]; then gh issue comment "$open" --body "$body"
+            else gh issue create --title "Drift detected" --label drift --body "$body"; fi
+          fi
+          if [ "$(jq -r .retrain drift_action.json)" = "true" ]; then
+            gh workflow run train.yml --ref main
+          fi
