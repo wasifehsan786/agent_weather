@@ -30,7 +30,8 @@ from . import config
 log = logging.getLogger("agentweather.forecast")
 
 LEDGER_FG_NAME = "forecast_ledger"
-LEDGER_FG_VERSION = 1
+LEDGER_FG_VERSION = 2   # v2 adds state_json: the agents' shared state is saved here too
+STATE_METRIC = "_agent_state"   # ledger rows with this metric hold the shared state
 HORIZON_H = 24
 LOOKBACK_H = 48          # how far back to look for the newest complete feature row
 STALE_AFTER_H = 3        # a base hour older than this is flagged in the ledger
@@ -112,8 +113,39 @@ def make_forecasts(feats: pd.DataFrame, loaded: dict, versions: dict,
     age_h = (now - out["base_ts"]).dt.total_seconds() / 3600
     out["stale"] = (age_h > STALE_AFTER_H).astype("int64")
     out["horizon_h"] = HORIZON_H
-    return out[["city", "base_ts", "metric", "target_ts", "value", "model_family",
-                "model_version", "issued_ts", "stale", "horizon_h"]]
+    out["state_json"] = ""
+    return out[LEDGER_COLUMNS]
+
+
+LEDGER_COLUMNS = ["city", "base_ts", "metric", "target_ts", "value", "model_family",
+                  "model_version", "issued_ts", "stale", "horizon_h", "state_json"]
+
+
+def forecasts_only(ledger: pd.DataFrame) -> pd.DataFrame:
+    """The ledger without the shared-state rows."""
+    if ledger is None or ledger.empty or "metric" not in ledger:
+        return pd.DataFrame(columns=LEDGER_COLUMNS)
+    return ledger[ledger["metric"] != STATE_METRIC]
+
+
+def migrate_ledger(fs) -> int:
+    """Copy the v1 ledger (no state_json column) into v2 once. Returns rows copied."""
+    from .hopsworks_login import read_with_retry
+
+    try:
+        old = fs.get_feature_group(LEDGER_FG_NAME, version=1)
+    except Exception:  # noqa: BLE001 - nothing to migrate
+        return 0
+    if old is None:
+        return 0
+    rows = read_with_retry(old)
+    if rows.empty:
+        return 0
+    rows = rows.copy()
+    rows["state_json"] = ""
+    write_ledger(fs, rows[LEDGER_COLUMNS])
+    log.info("Copied %d rows from forecast_ledger v1 to v%d.", len(rows), LEDGER_FG_VERSION)
+    return len(rows)
 
 
 def read_recent_features(fs, now: pd.Timestamp) -> pd.DataFrame:
@@ -131,8 +163,8 @@ def write_ledger(fs, rows: pd.DataFrame) -> None:
 
     fg = no_statistics(fs.get_or_create_feature_group(
         name=LEDGER_FG_NAME, version=LEDGER_FG_VERSION,
-        description="Forecast Ledger: every 24 h ahead forecast, its time, metric, value "
-                    "and model.",
+        description="Forecast Ledger: every 24 h ahead forecast (time, metric, value, model), "
+                    "plus one _agent_state row per run with the agents' shared state.",
         primary_key=["city", "base_ts", "metric"], event_time="base_ts",
         online_enabled=False, statistics_config=False,
     ))

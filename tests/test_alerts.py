@@ -108,10 +108,18 @@ def test_same_hazards_reuse_the_previous_llm_text_but_retry_after_a_template(mon
 
 
 def test_previous_run_must_be_recent():
-    rows = pd.DataFrame({"issued_ts": [NOW - pd.Timedelta(hours=2)], "metric": ["aqi"]})
-    assert agents.previous_alerts(rows, NOW) is None
-    rows["issued_ts"] = NOW - pd.Timedelta(minutes=60)
-    assert len(agents.previous_alerts(rows, NOW)) == 1
+    from agentweather import state
+
+    h = alerts.evaluate(alerts.next_24h(_ledger({"aqi": [160] * 24}), NOW))
+    rows = alerts.build_rows(h, [alerts.template_text(h[0])], "llm", "islamabad", NOW, None)
+    old = {"alerts": state.alerts_state(rows, NOW - pd.Timedelta(hours=2))}
+    assert state.previous_alerts(old, NOW) is None
+    recent = {"alerts": state.alerts_state(rows, NOW - pd.Timedelta(minutes=60))}
+    prev = state.previous_alerts(recent, NOW)
+    assert len(prev) == 1 and prev["text_source"].iloc[0] == "llm"
+    # what the Alert Agent needs from the previous run survives the round trip
+    texts, source, reused = alerts.write_texts(h, llm.CallLog(), "islamabad", prev)
+    assert reused and texts[0]["general_public"] == rows["general_public"].iloc[0]
 
 
 def test_llm_call_is_logged_with_status_and_latency(monkeypatch):

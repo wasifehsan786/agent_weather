@@ -62,4 +62,5 @@ def test_ledger_columns():
                                    {"temp_c": 1}, now)
     assert list(rows.columns) == ["city", "base_ts", "metric", "target_ts", "value",
                                   "model_family", "model_version", "issued_ts", "stale",
-                                  "horizon_h"]
+                                  "horizon_h", "state_json"]
+    assert (rows["state_json"] == "").all()

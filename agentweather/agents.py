@@ -1,4 +1,5 @@
-"""Run the agents once (hourly, after the feature pipeline).
+"""The work of each agent; graph.py runs them as one LangGraph graph (hourly, after the
+feature pipeline).
 
   Forecast Agent -> Forecast Ledger -> Alert Agent -> alerts
                                     -> Weather Report Agent (daily / after a new alert)
@@ -20,7 +21,6 @@ log = logging.getLogger("agentweather.agents")
 
 CALL_LOG_FG = ("agent_call_log", 1)
 FAILURE_LOG_FG = ("agent_failure_log", 1)
-PREVIOUS_WITHIN = pd.Timedelta(minutes=90)   # an older alert run is not "the previous run"
 
 
 def write_table(fs, name_version, df, primary_key, event_time, description):
@@ -48,17 +48,6 @@ def read_since(fs, name_version, column, since):
         return pd.DataFrame()
 
 
-def previous_alerts(alerts: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame | None:
-    if alerts is None or alerts.empty:
-        return None
-    alerts = alerts.copy()
-    alerts["issued_ts"] = pd.to_datetime(alerts["issued_ts"], utc=True)
-    last = alerts["issued_ts"].max()
-    if now - last > PREVIOUS_WITHIN:
-        return None
-    return alerts[alerts["issued_ts"] == last]
-
-
 def log_frame(calls) -> pd.DataFrame:
     df = calls.frame()
     if df.empty:
@@ -69,19 +58,18 @@ def log_frame(calls) -> pd.DataFrame:
     return df
 
 
-def run_alerts(fs, now, calls, current=None):
-    """current: this run's forecast rows, always included (the ledger read can fail)."""
-    from . import alerts
-    from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION
+def run_alerts(fs, now, calls, ledger, current, shared):
+    """Alert Agent. ledger: recent ledger rows; current: this run's forecasts (always used,
+    the ledger read can fail); shared: the state saved by the previous run."""
+    from . import alerts, state
+    from .forecast import forecasts_only
 
-    ledger = read_since(fs, (LEDGER_FG_NAME, LEDGER_FG_VERSION), "base_ts",
-                        now - pd.Timedelta(hours=30))
+    rows_in = forecasts_only(ledger)
     if current is not None and len(current):
-        ledger = pd.concat([ledger, current], ignore_index=True)
-    window = alerts.next_24h(ledger, now)
+        rows_in = pd.concat([rows_in, current], ignore_index=True)
+    window = alerts.next_24h(rows_in, now)
     hazards = alerts.evaluate(window)
-    prev = previous_alerts(read_since(fs, (alerts.ALERTS_FG_NAME, alerts.ALERTS_FG_VERSION),
-                                      "issued_ts", now - pd.Timedelta(hours=3)), now)
+    prev = state.previous_alerts(shared, now)
     texts, source, reused = alerts.write_texts(hazards, calls, config.CITY.name, prev)
     rows = alerts.build_rows(hazards, texts, source, config.CITY.name, now, prev, reused)
     log.info("Alert Agent: %d forecast hours checked, %d hazards, text from %s%s.",
@@ -98,18 +86,21 @@ def run_alerts(fs, now, calls, current=None):
     return rows, window
 
 
-def run_report(fs, now, calls, window, alert_rows):
-    """Weather Report Agent: writes a report when one is due (daily, or after a new alert)."""
-    from . import report
+def report_reason(now, alert_rows, shared):
+    """'daily', 'new_alert' or None (also used by the graph to route)."""
+    from . import report, state
 
-    previous = read_since(fs, (report.REPORTS_FG_NAME, report.REPORTS_FG_VERSION),
-                          "issued_ts", now - pd.Timedelta(hours=30))
+    last = state.ts(shared, "last_report")
+    previous = pd.DataFrame({"issued_ts": [last]}) if last is not None else None
     new_alert = alert_rows is not None and len(alert_rows) and \
         bool(alert_rows["is_new"].astype(int).any())
-    reason = report.due(now, previous, bool(new_alert))
-    if reason is None:
-        log.info("Weather Report Agent: no report due.")
-        return None
+    return report.due(now, previous, bool(new_alert))
+
+
+def run_report(fs, now, calls, window, alert_rows, reason):
+    """Weather Report Agent: writes one report (the graph only calls it when one is due)."""
+    from . import report
+
     f = report.facts(window, alert_rows, config.CITY.name)
     text, source = report.write(f, reason, calls)
     row = report.build_row(text, source, reason, f, config.CITY.name, now)
@@ -120,32 +111,27 @@ def run_report(fs, now, calls, window, alert_rows):
     return row
 
 
-def run_drift(project, fs, now):
-    """Drift Agent, once a day. Writes the drift log and drift_action.json for the workflow."""
+def drift_due(now, shared) -> bool:
+    from . import drift, state
+
+    return drift.due(now, state.ts(shared, "last_drift_check"))
+
+
+def run_drift(project, fs, now, shared):
+    """Drift Agent (the graph calls it once a day). Writes the drift log and
+    drift_action.json for the workflow. Returns (rows, action)."""
     import json
 
-    from . import drift
+    from . import drift, state
     from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
-    from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION, models_in_use
+    from .forecast import LEDGER_FG_NAME, LEDGER_FG_VERSION, forecasts_only, models_in_use
     from .hopsworks_login import read_with_retry
 
-    history = read_since(fs, (drift.DRIFT_FG_NAME, drift.DRIFT_FG_VERSION), "ts",
-                         now - pd.Timedelta(days=3))
-    last_check = last_retrain = None
-    if len(history):
-        history["ts"] = pd.to_datetime(history["ts"], utc=True)
-        last_check = history["ts"].max()
-        asked = history[history["action"].str.contains("retraining requested", na=False)
-                        & ~history["action"].str.contains("already", na=False)]
-        last_retrain = asked["ts"].max() if len(asked) else None
-    if not drift.due(now, last_check):
-        log.info("Drift Agent: not due.")
-        return None
-
+    last_retrain = state.ts(shared, "last_retrain")
     feats = read_with_retry(fs.get_feature_group(FEATURES_FG_NAME,
                                                  version=FEATURES_FG_VERSION))
-    ledger = read_since(fs, (LEDGER_FG_NAME, LEDGER_FG_VERSION), "base_ts",
-                        now - pd.Timedelta(days=drift.LIVE_DAYS + 2))
+    ledger = forecasts_only(read_since(fs, (LEDGER_FG_NAME, LEDGER_FG_VERSION), "base_ts",
+                                       now - pd.Timedelta(days=drift.LIVE_DAYS + 2)))
     usual = {}
     for metric, handle in models_in_use(project.get_model_registry(),
                                         drift.MODEL_METRICS).items():
@@ -167,43 +153,10 @@ def run_drift(project, fs, now):
                  "  -> " + r.action if r.drifted else "")
     with open("drift_action.json", "w", encoding="utf-8") as fh:
         json.dump(action, fh)
-    return rows
+    return rows, action
 
 
-def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    load_dotenv()
-
-    from . import forecast
-    from .hopsworks_login import login
-    from .llm import CallLog
-
-    now = pd.Timestamp.now(tz="UTC").floor("s")
-    project = login()
-    fs = project.get_feature_store()
-    calls = CallLog()
-    failed = False
-
-    rows = forecast.run(project, now)
-    alert_rows, window = None, None
-    try:
-        alert_rows, window = run_alerts(fs, now, calls, rows)
-    except Exception:  # noqa: BLE001 - still write the call log below
-        log.exception("Alert Agent failed.")
-        failed = True
-    if window is not None:
-        try:
-            run_report(fs, now, calls, window, alert_rows)
-        except Exception:  # noqa: BLE001
-            log.exception("Weather Report Agent failed.")
-            failed = True
-
-    try:
-        run_drift(project, fs, now)
-    except Exception:  # noqa: BLE001
-        log.exception("Drift Agent failed.")
-        failed = True
-
+def write_call_logs(fs, calls) -> None:
     logs = log_frame(calls)
     if len(logs):
         write_table(fs, CALL_LOG_FG, logs, ["call_id"], "ts",
@@ -213,7 +166,12 @@ def main() -> int:
             write_table(fs, FAILURE_LOG_FG, fails, ["call_id"], "ts",
                         "LLM calls that failed (error, timeout, invalid or empty answer).")
         log.info("Logged %d LLM calls (%d failed).", len(logs), len(fails))
-    return 1 if failed else 0
+
+
+def main() -> int:
+    from .graph import main as graph_main
+
+    return graph_main()
 
 
 if __name__ == "__main__":

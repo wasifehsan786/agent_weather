@@ -5,3 +5,4 @@ scikit-learn>=1.4,<2
 statsmodels>=0.14,<1
 torch>=2.2,<3
 shap>=0.46,<1
+langgraph>=1.0,<2
