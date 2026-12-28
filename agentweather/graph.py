@@ -3,11 +3,12 @@
     load_state -> forecast -> alert -> [report]? -> [drift]? -> save_state
 
   load_state : read the recent Forecast Ledger, including the state the last run saved
-  forecast   : Forecast Agent  - 24 h ahead forecasts -> Forecast Ledger
+  forecast   : Forecast Agent  - 24 h ahead forecasts (saved to the ledger in save_state)
   alert      : Alert Agent     - fixed hazard rules, texts for three audiences
   report     : Weather Report Agent - only when due (daily, or after a new alert)
   drift      : Drift Agent     - only when due (daily): data + model drift, drift log, actions
-  save_state : save the new shared state in the Forecast Ledger; write the LLM call logs
+  save_state : ONE Forecast Ledger write: this run's forecasts + the new shared state;
+               then the LLM call logs
 
 A node that fails is recorded in the state's errors and the graph goes on, so one failing
 agent never stops the others or the logs.
@@ -68,7 +69,7 @@ def build_graph(ctx: dict):
         return {"ledger": ledger, "shared": shared}
 
     def forecast_node(s):
-        return {"forecasts": forecast.run(ctx["project"], s["now"])}
+        return {"forecasts": forecast.run(ctx["project"], s["now"], save=False)}
 
     def alert_node(s):
         rows, window = agents.run_alerts(ctx["fs"], s["now"], ctx["calls"], s.get("ledger"),
@@ -97,7 +98,11 @@ def build_graph(ctx: dict):
                 new["last_retrain"] = now.isoformat()
         new["last_run"] = now.isoformat()
         new["errors"] = s.get("errors", [])
-        forecast.write_ledger(ctx["fs"], state.to_row(new, config.CITY.name, now))
+        # one write: this run's forecasts and the new shared state together
+        rows = [state.to_row(new, config.CITY.name, now)]
+        if s.get("forecasts") is not None and len(s["forecasts"]):
+            rows.insert(0, s["forecasts"])
+        forecast.write_ledger(ctx["fs"], pd.concat(rows, ignore_index=True))
         agents.write_call_logs(ctx["fs"], ctx["calls"])
         log.info("Saved shared state to the Forecast Ledger.")
         return {}

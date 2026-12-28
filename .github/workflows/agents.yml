@@ -15,7 +15,7 @@ jobs:
     # Only after a successful feature run (or when started by hand).
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write   # Drift Agent: start an extra training run

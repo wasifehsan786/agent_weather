@@ -78,7 +78,10 @@ def run_alerts(fs, now, calls, ledger, current, shared):
     for r in rows.itertuples():
         log.info("ALERT %-9s %-32s %s %.1f%s", r.level.upper(), r.hazard, r.metric, r.value,
                  " (NEW)" if r.is_new else "")
-    if len(rows):
+    # Save to the alerts table only when the alerts changed; every hour's alerts are also in
+    # the shared-state row of the Forecast Ledger, so no history is lost.
+    changed = prev is None or prev["signature"].iloc[0] != alerts.signature(hazards)
+    if len(rows) and changed:
         write_table(fs, (alerts.ALERTS_FG_NAME, alerts.ALERTS_FG_VERSION), rows,
                     ["city", "issued_ts", "metric", "kind"], "issued_ts",
                     "Alert Agent output: hazards from fixed rules with texts for three "

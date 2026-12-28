@@ -171,8 +171,11 @@ def write_ledger(fs, rows: pd.DataFrame) -> None:
     _insert_with_retry(fg, rows)
 
 
-def run(project, now: pd.Timestamp | None = None) -> pd.DataFrame:
-    """The Forecast Agent's work; returns the ledger rows (also used by the other agents)."""
+def run(project, now: pd.Timestamp | None = None, save: bool = True) -> pd.DataFrame:
+    """The Forecast Agent's work; returns the ledger rows (also used by the other agents).
+
+    save=False leaves writing to the caller: the graph saves these rows together with the
+    shared state in ONE ledger write (each Hopsworks write costs minutes)."""
     from .train import METRICS
 
     now = now or pd.Timestamp.now(tz="UTC").floor("s")
@@ -184,7 +187,8 @@ def run(project, now: pd.Timestamp | None = None) -> pd.DataFrame:
     rows = make_forecasts(feats, loaded, {m: h.version for m, h in handles.items()}, now)
     if rows.empty:
         raise RuntimeError("No forecast could be made.")
-    write_ledger(fs, rows)
+    if save:
+        write_ledger(fs, rows)
     for r in rows.itertuples():
         log.info("forecast %-14s %8.3f for %s (%s v%d%s)", r.metric, r.value, r.target_ts,
                  r.model_family, r.model_version, ", STALE" if r.stale else "")

@@ -19,8 +19,10 @@ def fake(monkeypatch):
                         if ledger and nv[0] == forecast.LEDGER_FG_NAME else pd.DataFrame())
     monkeypatch.setattr(forecast, "migrate_ledger", lambda fs: 0)
     monkeypatch.setattr(forecast, "write_ledger", lambda fs, rows: ledger.append(rows))
-    monkeypatch.setattr(forecast, "run", lambda project, now: ran.append("forecast") or
-                        pd.DataFrame(columns=forecast.LEDGER_COLUMNS))
+    monkeypatch.setattr(forecast, "run", lambda project, now, save=True:
+                        ran.append("forecast") or pd.DataFrame(
+                            {c: [0] for c in forecast.LEDGER_COLUMNS}).assign(
+                                metric="temp_c", state_json=""))
 
     def alerts_(fs, now, calls, ledger_rows, current, shared):
         ran.append("alert")
@@ -81,3 +83,11 @@ def test_state_rows_are_not_forecasts():
     row = state.to_row({"x": 1}, "islamabad", NOW)
     assert forecast.forecasts_only(row).empty
     assert json.loads(row["state_json"].iloc[0]) == {"x": 1}
+
+
+def test_one_ledger_write_holds_forecasts_and_state(fake):
+    ran, ledger = fake
+    _run(NOW)
+    assert len(ledger) == 1                                  # a single write per run
+    written = ledger[0]
+    assert set(written["metric"]) == {"temp_c", forecast.STATE_METRIC}

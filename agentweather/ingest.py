@@ -48,8 +48,11 @@ def build_row(now: datetime | None = None) -> pd.DataFrame:
 def _insert_with_retry(fg, df: pd.DataFrame, attempts: int = 4, wait_s: float = 20.0) -> None:
     """Hopsworks storage (HopsFS) sometimes times out; retry before giving up."""
     for attempt in range(1, attempts + 1):
+        start = time.monotonic()
         try:
             fg.insert(df, write_options={"wait_for_job": False})
+            log.info("Saved %d rows to %s in %.0f s.", len(df), getattr(fg, "name", "?"),
+                     time.monotonic() - start)
             return
         except Exception as exc:  # noqa: BLE001
             log.warning("Hopsworks insert failed (attempt %d/%d): %s",
