@@ -1,0 +1,7 @@
+streamlit>=1.40,<2
+altair>=5,<7
+pandas>=2.2,<3
+numpy>=1.26
+requests>=2.31,<3
+python-dotenv>=1.0,<2
+hopsworks[python]>=5.2,<6
