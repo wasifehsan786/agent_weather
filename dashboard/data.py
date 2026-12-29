@@ -214,13 +214,23 @@ def load_all(now: pd.Timestamp) -> dict:
     return data
 
 
-def models_in_use(project) -> pd.DataFrame:
-    from agentweather.forecast import models_in_use as in_use
-    from agentweather.train import METRICS as ALL
+# Same names as agentweather.train.METRICS; kept here so the dashboard does not import the
+# training code (it needs scikit-learn, which the dashboard does not install).
+MODEL_METRICS = ["aqi", "temp_c", "precip_mm", "humidity_pct", "uv_index", "wind_speed_ms",
+                 "wind_sin", "wind_cos", "rain"]
 
+
+def models_in_use(project) -> pd.DataFrame:
+    """Newest registered version per metric (the model in use) with its scores."""
     rows = []
     try:
-        for metric, h in in_use(project.get_model_registry(), ALL).items():
+        mr = project.get_model_registry()
+        handles = {}
+        for metric in MODEL_METRICS:
+            versions = mr.get_models(f"aw_{metric}_24h") or []
+            if versions:
+                handles[metric] = max(versions, key=lambda v: v.version)
+        for metric, h in handles.items():
             m = getattr(h, "training_metrics", None) or {}
             rows.append({"metric": metric, "model": (h.description or "").split()[0],
                          "version": h.version, "val_rmse": m.get("val_rmse"),

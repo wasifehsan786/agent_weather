@@ -63,3 +63,19 @@ def test_the_app_renders_every_tab_on_demo_data(monkeypatch):
     assert at.title[0].value == "AgentWeather · Islamabad"
     assert len(at.tabs) == 5 and len(at.metric) >= 8
     os.environ.pop("AW_DASHBOARD_DEMO", None)
+
+
+def test_dashboard_imports_without_ml_packages():
+    """The deployed dashboard installs no scikit-learn/joblib; importing its data module and
+    listing models must not need them (this broke the first deploy on 29 Dec)."""
+    import subprocess
+
+    code = ("import sys; sys.modules['joblib'] = None; sys.modules['sklearn'] = None\n"
+            f"sys.path.insert(0, {str(DASH)!r})\n"
+            "import data\n"
+            "class R:\n"
+            "    def get_models(self, name): return []\n"
+            "class P:\n"
+            "    def get_model_registry(self): return R()\n"
+            "assert data.models_in_use(P()).empty\n")
+    subprocess.run([sys.executable, "-c", code], check=True)
