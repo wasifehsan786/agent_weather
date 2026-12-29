@@ -59,7 +59,7 @@ with tabs[0]:
         st.subheader(r["headline"])
         when = r["issued_ts"].tz_convert(D.LOCAL_TZ).strftime("%a %d %b, %H:%M")
         why = "after a new alert" if r["reason"] == "new_alert" else "daily report"
-        src = "written by the language model" if r["text_source"] == "llm" \
+        src = "written by the Report Agent" if r["text_source"] == "llm" \
             else "written from the template (fallback)"
         st.caption(f"{when} · {why} · {src}")
         st.write(r["body"])
