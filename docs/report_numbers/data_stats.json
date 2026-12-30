@@ -1,0 +1,163 @@
+{
+  "city": "islamabad",
+  "coverage": {
+    "rows_total": 35021,
+    "first_hour": "2023-01-01 00:00:00+00:00",
+    "last_hour": "2026-12-30 04:00:00+00:00",
+    "rows_backfilled": 34212,
+    "rows_live": 809,
+    "live_first_hour": "2026-11-15 08:00:00+00:00",
+    "live_last_hour": "2026-12-30 04:00:00+00:00",
+    "live_hours_expected": 1077,
+    "live_hours_missing": 268,
+    "live_hours_missing_pct": 24.88,
+    "source_ok_pct": {
+      "OpenWeather": 99.75,
+      "AQICN": 100.0,
+      "Open-Meteo": 97.16
+    },
+    "live_hours_missing_by_day": {
+      "2026-11-15": 12,
+      "2026-11-16": 22,
+      "2026-11-17": 22,
+      "2026-11-18": 22,
+      "2026-11-19": 21,
+      "2026-11-20": 21,
+      "2026-11-21": 20,
+      "2026-11-22": 21,
+      "2026-11-23": 21,
+      "2026-11-24": 22,
+      "2026-11-25": 21,
+      "2026-11-26": 11,
+      "2026-12-02": 19,
+      "2026-12-03": 11,
+      "2026-12-11": 1,
+      "2026-12-25": 1
+    }
+  },
+  "agreement_live_hours": {
+    "temperature (degC)": {
+      "hours": 783,
+      "mean_ow_temp_c": 12.81,
+      "mean_om_temp_c": 11.65,
+      "mean_abs_diff": 1.41,
+      "correlation": 0.934
+    },
+    "humidity (%)": {
+      "hours": 783,
+      "mean_ow_humidity_pct": 69.61,
+      "mean_om_humidity_pct": 70.27,
+      "mean_abs_diff": 9.75,
+      "correlation": 0.607
+    },
+    "wind speed (m/s)": {
+      "hours": 783,
+      "mean_ow_wind_speed_ms": 1.49,
+      "mean_om_wind_speed_ms": 1.43,
+      "mean_abs_diff": 0.83,
+      "correlation": 0.071
+    },
+    "rain (mm/h)": {
+      "hours": 783,
+      "mean_ow_rain_1h_mm": 0.06,
+      "mean_om_precip_mm": 0.02,
+      "mean_abs_diff": 0.06,
+      "correlation": 0.282
+    },
+    "AQI (AQICN vs Open-Meteo US AQI)": {
+      "hours": 788,
+      "mean_aq_aqi": 112.97,
+      "mean_om_us_aqi": 141.49,
+      "mean_abs_diff": 76.31,
+      "correlation": 0.168
+    },
+    "PM2.5 (OpenWeather vs Open-Meteo)": {
+      "hours": 787,
+      "mean_ow_pm2_5": 126.28,
+      "mean_om_pm2_5": 57.36,
+      "mean_abs_diff": 74.66,
+      "correlation": 0.425
+    }
+  },
+  "fallback_use_live_hours": {
+    "temp_c": {
+      "first_choice": "ow_temp_c",
+      "hours_used_backup": 2
+    },
+    "precip_mm": {
+      "first_choice": "ow_rain_1h_mm",
+      "hours_used_backup": 2
+    },
+    "humidity_pct": {
+      "first_choice": "ow_humidity_pct",
+      "hours_used_backup": 2
+    },
+    "wind_speed_ms": {
+      "first_choice": "ow_wind_speed_ms",
+      "hours_used_backup": 2
+    },
+    "wind_deg": {
+      "first_choice": "ow_wind_deg",
+      "hours_used_backup": 2
+    }
+  },
+  "imputation": {
+    "grid_hours": 35021,
+    "hours_missing_from_table": 0,
+    "max_gap_filled_h": 6,
+    "per_metric": {
+      "aqi": {
+        "empty_after_fusion": 21,
+        "filled_by_imputation": 21,
+        "left_empty_long_gap": 0
+      },
+      "temp_c": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "precip_mm": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "humidity_pct": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "uv_index": {
+        "empty_after_fusion": 21,
+        "filled_by_imputation": 21,
+        "left_empty_long_gap": 0
+      },
+      "wind_speed_ms": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "wind_sin": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "wind_cos": {
+        "empty_after_fusion": 0,
+        "filled_by_imputation": 0,
+        "left_empty_long_gap": 0
+      },
+      "pm2_5": {
+        "empty_after_fusion": 21,
+        "filled_by_imputation": 21,
+        "left_empty_long_gap": 0
+      },
+      "pm10": {
+        "empty_after_fusion": 21,
+        "filled_by_imputation": 21,
+        "left_empty_long_gap": 0
+      }
+    },
+    "complete_hours": 35021,
+    "complete_hours_pct": 100.0
+  }
+}
