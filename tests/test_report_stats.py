@@ -25,6 +25,7 @@ def test_data_stats_counts():
     cov = s["coverage"]
     assert cov["rows_total"] == 58 and cov["rows_live"] == 18 and cov["rows_backfilled"] == 40
     assert cov["live_hours_expected"] == 20 and cov["live_hours_missing"] == 2
+    assert cov["live_hours_missing_by_day"] == {"2026-01-03": 2}
     assert s["fallback_use_live_hours"]["temp_c"]["hours_used_backup"] == 1
     imp = s["imputation"]
     assert imp["hours_missing_from_table"] == 2

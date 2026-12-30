@@ -75,8 +75,17 @@ def coverage(df: pd.DataFrame) -> dict:
             "live_hours_missing_pct": _r(100 * (expected - len(live)) / expected),
             "source_ok_pct": {SOURCE_NAMES[p]: _r(100 * live[f"{p}_ok"].mean())
                               for p in SOURCE_NAMES},
+            "live_hours_missing_by_day": missing_by_day(live["ts"], first, last),
         })
     return out
+
+
+def missing_by_day(live_ts: pd.Series, first, last) -> dict:
+    """Days (UTC) on which live hours are missing, with how many hours."""
+    all_hours = pd.date_range(first, last, freq="h", tz="UTC")
+    missing = all_hours.difference(pd.DatetimeIndex(live_ts))
+    counts = pd.Series(1, index=missing).groupby(missing.date).sum()
+    return {str(day): int(n) for day, n in counts.items()}
 
 
 def agreement(df: pd.DataFrame) -> dict:
