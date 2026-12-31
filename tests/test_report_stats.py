@@ -34,3 +34,20 @@ def test_data_stats_counts():
     assert aqi["filled_by_imputation"] == 5         # the 3-hour and the 2-hour gaps
     assert aqi["left_empty_long_gap"] == 10
     assert "temperature (degC)" in s["agreement_live_hours"]
+
+
+def test_model_history_newest_is_in_use():
+    class V:
+        def __init__(self, version, family, rmse):
+            self.version, self.description = version, f"{family} forecasting aqi 24 h ahead"
+            self.training_metrics = {"val_rmse": rmse, "naive_rmse": 20.0}
+            self.created = 1765000000000 + version
+
+    class MR:
+        def get_models(self, name):
+            return [V(2, "ridge", 16.9), V(1, "random_forest", 17.5)] if "aqi" in name else []
+
+    h = R.model_history(MR())
+    assert h["aqi"]["versions"] == 2
+    assert h["aqi"]["in_use"]["family"] == "ridge" and h["aqi"]["in_use"]["val_rmse"] == 16.9
+    assert h["temp_c"]["in_use"] is None

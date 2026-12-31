@@ -8,6 +8,8 @@ Section "data" (report sections 1 and 2):
   * per metric: how many hours had no value after fusion, how many were filled by
     imputation (gaps of at most MAX_GAP_H hours) and how many were left empty.
 
+Section "models" (report section 3): every registered model version per metric.
+
 Run:  python -m agentweather.report_stats          (writes report_output/data_stats.json)
 """
 import argparse
@@ -148,6 +150,35 @@ def imputation(raw: pd.DataFrame) -> dict:
     }
 
 
+MODEL_METRICS = features.TARGET_METRICS + ["rain"]
+
+
+def model_history(mr) -> dict:
+    """Every registered version per metric: which family, its scores, and when it was saved.
+    The newest version is the one in use (see forecast.models_in_use)."""
+    out = {}
+    for metric in MODEL_METRICS:
+        try:
+            versions = mr.get_models(f"aw_{metric}_24h") or []
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not list models for %s: %s", metric, type(exc).__name__)
+            versions = []
+        rows = []
+        for v in sorted(versions, key=lambda v: v.version):
+            m = getattr(v, "training_metrics", None) or {}
+            created = getattr(v, "created", None)
+            rows.append({
+                "version": int(v.version),
+                "family": (getattr(v, "description", "") or "").split(" ")[0],
+                "created": str(pd.to_datetime(created, unit="ms", utc=True))
+                if isinstance(created, (int, float)) else (str(created) if created else None),
+                **{k: _r(m.get(k), 4) for k in ("val_rmse", "val_mae", "val_r2", "naive_rmse")},
+            })
+        out[metric] = {"versions": len(rows), "in_use": rows[-1] if rows else None,
+                       "history": rows}
+    return out
+
+
 def data_stats(raw: pd.DataFrame) -> dict:
     df = _prep(raw)
     return {
@@ -168,9 +199,11 @@ def main() -> int:
 
     from .hopsworks_login import login, read_with_retry
 
-    fs = login().get_feature_store()
+    project = login()
+    fs = project.get_feature_store()
     raw = read_with_retry(fs.get_feature_group(config.RAW_FG_NAME, version=config.RAW_FG_VERSION))
     stats = data_stats(raw)
+    stats["models"] = model_history(project.get_model_registry())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "data_stats.json").write_text(json.dumps(stats, indent=2))
