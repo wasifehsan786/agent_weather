@@ -1,0 +1,100 @@
+metric,model,group,mean_abs_shap,share
+aqi,ridge,aqi,18.8574,0.2751
+aqi,ridge,pm2_5,16.0212,0.2337
+aqi,ridge,temp_c,6.4011,0.0934
+aqi,ridge,uv_index,5.9523,0.0868
+aqi,ridge,pm10,5.1308,0.0749
+aqi,ridge,time of day/year,4.5097,0.0658
+aqi,ridge,wind_cos,3.5736,0.0521
+aqi,ridge,wind_sin,2.5549,0.0373
+aqi,ridge,humidity_pct,2.1736,0.0317
+aqi,ridge,precip_mm,1.7137,0.025
+aqi,ridge,wind_speed_ms,1.6524,0.0241
+humidity_pct,random_forest,humidity_pct,11.3222,0.5492
+humidity_pct,random_forest,uv_index,3.0739,0.1491
+humidity_pct,random_forest,temp_c,1.6689,0.081
+humidity_pct,random_forest,wind_sin,1.0969,0.0532
+humidity_pct,random_forest,time of day/year,0.8725,0.0423
+humidity_pct,random_forest,pm2_5,0.5766,0.028
+humidity_pct,random_forest,wind_cos,0.4807,0.0233
+humidity_pct,random_forest,pm10,0.4387,0.0213
+humidity_pct,random_forest,wind_speed_ms,0.4365,0.0212
+humidity_pct,random_forest,precip_mm,0.3373,0.0164
+humidity_pct,random_forest,aqi,0.3117,0.0151
+precip_mm,ridge,temp_c,0.1468,0.1568
+precip_mm,ridge,uv_index,0.1379,0.1473
+precip_mm,ridge,time of day/year,0.1101,0.1176
+precip_mm,ridge,wind_sin,0.1025,0.1095
+precip_mm,ridge,pm2_5,0.0901,0.0962
+precip_mm,ridge,wind_cos,0.0841,0.0898
+precip_mm,ridge,humidity_pct,0.0727,0.0776
+precip_mm,ridge,pm10,0.0648,0.0692
+precip_mm,ridge,aqi,0.0605,0.0646
+precip_mm,ridge,wind_speed_ms,0.041,0.0438
+precip_mm,ridge,precip_mm,0.0258,0.0276
+rain,random_forest,precip_mm,0.0387,0.1609
+rain,random_forest,temp_c,0.0377,0.1565
+rain,random_forest,time of day/year,0.0327,0.1361
+rain,random_forest,wind_sin,0.0296,0.1232
+rain,random_forest,wind_cos,0.0236,0.0979
+rain,random_forest,humidity_pct,0.0197,0.0821
+rain,random_forest,uv_index,0.0164,0.0681
+rain,random_forest,wind_speed_ms,0.0149,0.0621
+rain,random_forest,pm2_5,0.0121,0.0505
+rain,random_forest,pm10,0.0081,0.0336
+rain,random_forest,aqi,0.007,0.0289
+temp_c,random_forest,temp_c,5.4812,0.7681
+temp_c,random_forest,uv_index,0.7702,0.1079
+temp_c,random_forest,time of day/year,0.3286,0.046
+temp_c,random_forest,wind_sin,0.1011,0.0142
+temp_c,random_forest,wind_cos,0.0992,0.0139
+temp_c,random_forest,pm2_5,0.0786,0.011
+temp_c,random_forest,humidity_pct,0.071,0.01
+temp_c,random_forest,aqi,0.0652,0.0091
+temp_c,random_forest,wind_speed_ms,0.057,0.008
+temp_c,random_forest,pm10,0.0497,0.007
+temp_c,random_forest,precip_mm,0.0344,0.0048
+uv_index,random_forest,uv_index,1.218,0.6923
+uv_index,random_forest,time of day/year,0.3268,0.1858
+uv_index,random_forest,temp_c,0.066,0.0375
+uv_index,random_forest,precip_mm,0.0322,0.0183
+uv_index,random_forest,humidity_pct,0.0301,0.0171
+uv_index,random_forest,pm2_5,0.0179,0.0101
+uv_index,random_forest,wind_cos,0.0168,0.0096
+uv_index,random_forest,wind_sin,0.0137,0.0078
+uv_index,random_forest,pm10,0.0137,0.0078
+uv_index,random_forest,wind_speed_ms,0.0129,0.0073
+uv_index,random_forest,aqi,0.0113,0.0064
+wind_cos,random_forest,uv_index,0.2963,0.4629
+wind_cos,random_forest,wind_cos,0.1031,0.1611
+wind_cos,random_forest,temp_c,0.071,0.1109
+wind_cos,random_forest,time of day/year,0.0594,0.0928
+wind_cos,random_forest,wind_sin,0.027,0.0422
+wind_cos,random_forest,wind_speed_ms,0.0202,0.0315
+wind_cos,random_forest,pm2_5,0.016,0.025
+wind_cos,random_forest,humidity_pct,0.0151,0.0237
+wind_cos,random_forest,pm10,0.0139,0.0218
+wind_cos,random_forest,aqi,0.011,0.0172
+wind_cos,random_forest,precip_mm,0.007,0.0109
+wind_sin,ridge,wind_sin,0.2917,0.238
+wind_sin,ridge,temp_c,0.22,0.1795
+wind_sin,ridge,uv_index,0.1297,0.1058
+wind_sin,ridge,wind_cos,0.0993,0.0811
+wind_sin,ridge,pm2_5,0.0976,0.0796
+wind_sin,ridge,humidity_pct,0.0923,0.0753
+wind_sin,ridge,time of day/year,0.0852,0.0695
+wind_sin,ridge,pm10,0.0789,0.0644
+wind_sin,ridge,aqi,0.0621,0.0507
+wind_sin,ridge,precip_mm,0.0351,0.0287
+wind_sin,ridge,wind_speed_ms,0.0336,0.0274
+wind_speed_ms,ridge,temp_c,0.2714,0.1618
+wind_speed_ms,ridge,pm2_5,0.2365,0.141
+wind_speed_ms,ridge,time of day/year,0.2283,0.1361
+wind_speed_ms,ridge,wind_speed_ms,0.1745,0.104
+wind_speed_ms,ridge,pm10,0.1676,0.0999
+wind_speed_ms,ridge,aqi,0.1427,0.0851
+wind_speed_ms,ridge,humidity_pct,0.1176,0.0701
+wind_speed_ms,ridge,wind_sin,0.1163,0.0693
+wind_speed_ms,ridge,uv_index,0.1115,0.0665
+wind_speed_ms,ridge,wind_cos,0.0734,0.0438
+wind_speed_ms,ridge,precip_mm,0.0381,0.0227

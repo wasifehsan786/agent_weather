@@ -14,7 +14,7 @@ used for this report is in [`docs/report_numbers/`](report_numbers/).
 
 1. [Data sources](#1-data-sources)
 2. [Fusion and imputation](#2-fusion-and-imputation)
-3. Model choices and results (to be written)
+3. [Model choices and results](#3-model-choices-and-results)
 4. Issues and fixes (to be written)
 5. Agent performance (to be written)
 
@@ -214,3 +214,203 @@ The target for each metric is the **same metric 24 hours later** (the row is shi
 Rain is forecast twice: as an amount (mm/h) and as a yes/no chance (rain ≥ 0.1 mm/h). The newest 24
 hours have no target yet (`has_target = 0`); they are used only for forecasting, never for training.
 The naive baseline is the value 24 hours earlier, i.e. "tomorrow at this hour = today at this hour".
+
+---
+
+## 3. Model choices and results
+
+### 3.1 Set-up
+
+| | |
+|---|---|
+| What is forecast | each metric **24 hours ahead**, from every hour |
+| Inputs | 107 features: the 10 base measurements (AQI, PM2.5, PM10, temperature, rain, humidity, UV, wind speed, wind sin/cos), their lags (1, 3, 6, 24 h), rate of change (1, 3 h), rolling means (6, 24 h) and 24 h rolling spread, and hour, weekday, month and season (sin/cos) |
+| Training data | 32,071 hours, 2 Jan 2023 to 30 Aug 2026 |
+| Validation data | 2,881 hours, 31 Aug to 29 Dec 2026 (the **last 120 days**) |
+| Split | by time only, never shuffled. A **24-hour gap** between training and validation, so no training target reaches into the validation period |
+| Baseline | **naive**: the value 24 hours earlier ("tomorrow at this hour = now") |
+| Scores | RMSE, MAE and R² on the original scale; **skill** = how much lower the RMSE is than naive |
+
+Every model is scored on **exactly the same validation hours**. Features only look at the past
+(a row at hour t uses data up to t), and this is checked in the tests.
+
+Rain is forecast in two ways: the amount (mm/h) and a yes/no **probability** of rain (≥ 0.1 mm/h,
+scored with the Brier score, which is the RMSE of a probability). Wind direction is forecast as sin
+and cos and turned back into degrees.
+
+### 3.2 The four model families
+
+| Family | Model | Settings | Why this model |
+|---|---|---|---|
+| Baseline | Naive (24 h persistence) | none | the bar every model must clear |
+| **Statistical** | SARIMAX, one per metric | (1,0,1)(1,1,1,24): a daily season of 24 hours; fitted on the last 60 days of training; a Kalman filter then forecasts 24 h ahead from every validation hour using only data up to that hour | the classic model for a series with a daily rhythm |
+| **Classical ML** | Ridge regression (logistic regression for rain yes/no) | features standardised; strength chosen by cross-validation from 0.1 to 1000 | fast, stable, easy to explain; handles many correlated lag features |
+| **Classical ML** | Random Forest | 150 trees, at least 5 hours per leaf, 33% of features per split | picks up non-linear effects (e.g. inversions, rain thresholds) |
+| **Deep learning** | LSTM (PyTorch), one network for all metrics | the last 48 hours of the base measurements plus time features; 64 hidden units; early stopping on the last 10% of the training period | learns patterns across a sequence of hours |
+
+The full comparison runs **every day** (and when the Drift Agent asks). Only Ridge and Random Forest
+are put into the registry and used by the Forecast Agent; see 3.5 for why.
+
+### 3.3 Results (training run of 30 Dec 2026)
+
+**RMSE** (lower is better; skill against naive in brackets; best in bold):
+
+| Metric | Naive | Ridge | Random Forest | SARIMAX | LSTM | Best |
+|---|---|---|---|---|---|---|
+| AQI | 20.625 | **16.929 (+18%)** | 17.562 (+15%) | 21.059 (-2%) | 16.971 (+18%) | Ridge |
+| Temperature (°C) | 1.626 | 1.472 (+9%) | **1.452 (+11%)** | 2.811 (-73%) | 1.737 (-7%) | Random Forest |
+| Rain amount (mm/h) | 0.621 | **0.437 (+30%)** | 0.440 (+29%) | 0.451 (+27%) | 0.439 (+29%) | Ridge |
+| Humidity (%) | 11.997 | 10.089 (+16%) | 10.043 (+16%) | 10.837 (+10%) | **9.954 (+17%)** | LSTM |
+| UV index | 0.361 | 0.332 (+8%) | **0.313 (+13%)** | 0.864 (-140%) | 0.374 (-4%) | Random Forest |
+| Wind speed (m/s) | 1.026 | 0.796 (+22%) | 0.800 (+22%) | **0.780 (+24%)** | 0.810 (+21%) | SARIMAX |
+| Wind direction (sin) | 0.798 | **0.616 (+23%)** | 0.623 (+22%) | 0.707 (+11%) | 0.620 (+22%) | Ridge |
+| Wind direction (cos) | 0.613 | 0.472 (+23%) | **0.471 (+23%)** | 0.490 (+20%) | 0.471 (+23%) | Random Forest |
+| Rain yes/no (probability) | 0.357 | **0.264 (+26%)** | 0.266 (+26%) | - | 0.265 (+26%) | Ridge |
+
+**MAE** (lower is better):
+
+| Metric | Naive | Ridge | Random Forest | SARIMAX | LSTM | Best |
+|---|---|---|---|---|---|---|
+| AQI | 15.549 | **13.391** | 13.789 | 17.771 | 13.442 | Ridge |
+| Temperature (°C) | 1.134 | 1.114 | **1.048** | 2.344 | 1.281 | Random Forest |
+| Rain amount (mm/h) | **0.135** | 0.152 | 0.154 | 0.167 | 0.139 | Naive |
+| Humidity (%) | 8.044 | 7.000 | **6.979** | 8.137 | 7.030 | Random Forest |
+| UV index | 0.127 | 0.149 | **0.118** | 0.454 | 0.191 | Random Forest |
+| Wind speed (m/s) | 0.776 | 0.636 | 0.644 | **0.617** | 0.654 | SARIMAX |
+| Wind direction (sin) | 0.581 | 0.520 | **0.518** | 0.618 | 0.521 | Random Forest |
+| Wind direction (cos) | 0.420 | 0.358 | 0.344 | 0.388 | **0.337** | LSTM |
+| Rain yes/no (probability) | 0.127 | 0.128 | 0.143 | - | **0.127** | LSTM |
+
+**R²** (higher is better):
+
+| Metric | Naive | Ridge | Random Forest | SARIMAX | LSTM | Best |
+|---|---|---|---|---|---|---|
+| AQI | 0.478 | **0.648** | 0.621 | 0.455 | 0.646 | Ridge |
+| Temperature (°C) | 0.935 | 0.947 | **0.948** | 0.805 | 0.926 | Random Forest |
+| Rain amount (mm/h) | -0.963 | **0.027** | 0.015 | -0.038 | 0.020 | Ridge |
+| Humidity (%) | 0.421 | 0.591 | 0.595 | 0.528 | **0.602** | LSTM |
+| UV index | 0.951 | 0.958 | **0.963** | 0.718 | 0.947 | Random Forest |
+| Wind speed (m/s) | -0.696 | -0.020 | -0.032 | **0.019** | -0.057 | SARIMAX |
+| Wind direction (sin) | -0.434 | **0.145** | 0.128 | -0.125 | 0.136 | Ridge |
+| Wind direction (cos) | 0.030 | 0.425 | **0.427** | 0.380 | 0.426 | Random Forest |
+| Rain yes/no (probability) | -0.637 | **0.102** | 0.093 | - | 0.099 | Ridge |
+
+For rain yes/no, R² is about 0.1 for every model; SARIMAX does not forecast probabilities. Full files: [`docs/report_numbers/training_30dec/`](report_numbers/training_30dec/).
+
+### 3.4 What the results show
+
+- **Every metric is forecast better than naive.** The best model lowers the RMSE by 11-30%:
+  AQI 18%, temperature 11%, humidity 17%, UV 13%, wind 22-24%, rain amount 30%, rain chance 26%.
+- **Ridge and Random Forest win or are within 2% of the winner on every metric.** They use month,
+  lag and rolling features, so they adapt to the change from summer to winter in the validation
+  period.
+- **The LSTM is close but rarely ahead.** It ties Ridge on AQI (16.97 vs 16.93) and is best on
+  humidity by under 1%. Early stopping picked epoch 3 of 30: its stopping check (the end of the
+  training period, summer) differs from the validation period (autumn and early winter).
+- **SARIMAX is the weakest.** It is much worse than naive for temperature (−73%) and UV (−140%).
+  Its parameters are fitted on the last 60 days of training (July-August) and stay fixed, so it keeps
+  forecasting a summer daily cycle into the winter. It does best on wind speed, by 2%, where there is
+  little daily rhythm to get wrong.
+- **Naive is hard to beat on typical error.** Its MAE is the lowest of all for rain amount (most
+  hours are dry, and "dry again tomorrow" is usually right), and lower than Ridge for UV. The models reduce the **big
+  misses** (RMSE) more than the typical error (MAE).
+- **Rain amount and wind speed are close to unpredictable 24 h ahead** (R² about 0 for every
+  model). The models mostly forecast the usual value. For rain, the **probability** is the more
+  useful forecast, and it is the one used for the dashboard and alerts.
+- **Temperature and UV are easy** (R² 0.95-0.96), because the daily cycle explains most of the
+  variation. **AQI and humidity are medium** (R² 0.60-0.65).
+
+### 3.5 Why only Ridge and Random Forest are deployed
+
+The Forecast Agent runs **every hour** on a free GitHub runner. Ridge and Random Forest load in
+seconds from the registry and need only scikit-learn. SARIMAX would need to re-run its filter over
+the series every hour, and the LSTM would need PyTorch (a large install) in every hourly run. Where
+they win, the gain over the best Ridge/RF model is small (LSTM humidity 0.9%, SARIMAX wind speed
+2.0%), and a small gain is not worth a slower, more fragile hourly run. They stay in the **daily
+comparison**, so if one of them starts to win clearly, it shows up in the training report.
+
+### 3.6 Winter test (1 Nov 2025 to 28 Feb 2026)
+
+Winter is Islamabad's bad-air season, so the same comparison was also run on **last winter**
+(training data up to 30 Oct 2025 only). In that window the mean AQI was 133 and 40% of hours were
+above 150 (unhealthy).
+
+| Model | AQI RMSE | AQI MAE | AQI R² |
+|---|---|---|---|
+| Naive | 14.6 | **10.3** | 0.68 |
+| Ridge | 13.5 | 10.6 | 0.73 |
+| Random Forest | 14.2 | 11.3 | 0.70 |
+| SARIMAX | 14.6 | 10.7 | 0.68 |
+| LSTM | **13.3** | 10.5 | **0.73** |
+
+In winter, AQI stays high for days, so "same as yesterday" is already a strong forecast (R² 0.68).
+The models gain only 2-9% RMSE over naive. **No single family wins every season**: Ridge is best for
+AQI in the main test and the LSTM in winter. This is one reason the comparison runs every day.
+
+### 3.7 Model registry: when a model is replaced
+
+Each metric has its own model in the Hopsworks Model Registry (`aw_<metric>_24h`).
+
+- Every day, the best Ridge/RF model per metric is compared with the model **in use**, both scored
+  on the **same, newest** validation window.
+- It replaces the model in use only if it is **at least 0.5% better** (RMSE). This ignores noise
+  and stops the model from changing every day for no real gain.
+- The model in use is the **newest version**. The registry's "best version" cannot be used: each
+  version's stored score comes from a different validation window, so those scores cannot be
+  compared with each other (issue 21 in section 4).
+
+Models in use on 30 Dec 2026:
+
+| Metric | Model in use | Version | Since |
+|---|---|---|---|
+| AQI | Ridge | 1 | 27 Nov |
+| Temperature | Random Forest | 2 | 30 Nov |
+| Rain amount | Ridge | 3 | 30 Dec |
+| Rain yes/no | Random Forest | 2 | 30 Nov |
+| Humidity | Random Forest | 13 | 22 Dec |
+| UV index | Random Forest | 6 | 20 Dec |
+| Wind speed | Ridge | 8 | 10 Dec |
+| Wind direction (sin / cos) | Ridge / Random Forest | 1 / 1 | 27 Nov |
+
+**What the history shows.** Between 28 Nov and 11 Dec, models were replaced **23 times**; humidity
+alone got 10 new versions. The cause was the bug above: each new model was compared with the version
+that had the best *stored* score (from an old window), which looked worse when re-scored on the new
+window, so almost any new model "won". From the fix on 12 Dec to 30 Dec (19 days), there were only **5 replacements** (rain amount twice,
+humidity twice, UV once), each one at least 0.5% better on the same window. The AQI model trained on 27 Nov is still in use: no new AQI model has been 0.5% better since
+(30 Dec: 16.93 new vs 16.95 in use, 0.1% better).
+
+### 3.8 What drives the forecasts (SHAP)
+
+SHAP values are computed after every training run for the model in use (exact contributions for
+Ridge, `TreeExplainer` for Random Forest, on 200 sample hours). They are shown on the dashboard
+(**Models & explanations** tab) and saved to the feature group `model_explanations`. Grouped by
+measurement (all lags and rolling features of a measurement added together):
+
+| Metric (model) | Top drivers (share of total SHAP) |
+|---|---|
+| AQI (Ridge) | AQI 28%, PM2.5 23%, temperature 9% |
+| Temperature (RF) | temperature 77%, UV 11%, time of day/year 5% |
+| Humidity (RF) | humidity 55%, UV 15%, temperature 8% |
+| UV index (RF) | UV 69%, time of day/year 19%, temperature 4% |
+| Rain amount (Ridge) | temperature 16%, UV 15%, time of day/year 12% |
+| Rain yes/no (RF) | rain 16%, temperature 16%, time of day/year 14% |
+| Wind speed (Ridge) | temperature 16%, PM2.5 14%, time of day/year 14% |
+
+What this shows:
+
+- **AQI** depends mostly on its own recent values and on **PM2.5** (the single strongest feature is
+  PM2.5 24 hours earlier). Temperature and UV come next: cold, still, sunless days trap pollution
+  (winter inversions).
+- **Temperature, humidity and UV** depend mostly on **their own value** at the same hour and on the
+  time of day and year, which is why naive is already good for them.
+- **Rain and wind** have no single strong driver. Their importance is spread over many weak signals,
+  which matches their R² close to 0.
+
+### 3.9 Limitations
+
+- History comes from Open-Meteo, a weather and air-quality **model**, not a ground station. The
+  forecasts are therefore forecasts of Open-Meteo's values for Islamabad. AQICN station data is only
+  available live (see 1.5).
+- The validation window (Sep-Dec) mixes two seasons. The winter test covers the worst air-quality
+  season separately.
+- Rain is rare in the validation period, so the rain scores rest on few wet hours.

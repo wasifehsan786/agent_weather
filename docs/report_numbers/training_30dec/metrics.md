@@ -1,0 +1,45 @@
+       metric         model    rmse     mae      r2   skill  coverage
+          aqi         naive 20.6245 15.5491  0.4776  0.0000       NaN
+          aqi         ridge 16.9292 13.3907  0.6480  0.1792       NaN
+          aqi random_forest 17.5619 13.7890  0.6212  0.1485       NaN
+       temp_c         naive  1.6258  1.1343  0.9348  0.0000       NaN
+       temp_c         ridge  1.4718  1.1141  0.9466  0.0947       NaN
+       temp_c random_forest  1.4519  1.0483  0.9480  0.1070       NaN
+    precip_mm         naive  0.6207  0.1350 -0.9632  0.0000       NaN
+    precip_mm         ridge  0.4369  0.1522  0.0272  0.2961       NaN
+    precip_mm random_forest  0.4396  0.1544  0.0152  0.2917       NaN
+ humidity_pct         naive 11.9966  8.0444  0.4214  0.0000       NaN
+ humidity_pct         ridge 10.0887  6.9996  0.5908  0.1590       NaN
+ humidity_pct random_forest 10.0431  6.9788  0.5945  0.1628       NaN
+     uv_index         naive  0.3606  0.1269  0.9510  0.0000       NaN
+     uv_index         ridge  0.3323  0.1491  0.9584  0.0785       NaN
+     uv_index random_forest  0.3128  0.1176  0.9631  0.1326       NaN
+wind_speed_ms         naive  1.0263  0.7759 -0.6961  0.0000       NaN
+wind_speed_ms         ridge  0.7959  0.6362 -0.0200  0.2245       NaN
+wind_speed_ms random_forest  0.8005  0.6441 -0.0318  0.2201       NaN
+     wind_sin         naive  0.7981  0.5813 -0.4343  0.0000       NaN
+     wind_sin         ridge  0.6163  0.5196  0.1448  0.2278       NaN
+     wind_sin random_forest  0.6225  0.5184  0.1276  0.2201       NaN
+     wind_cos         naive  0.6126  0.4198  0.0305  0.0000       NaN
+     wind_cos         ridge  0.4717  0.3576  0.4252  0.2301       NaN
+     wind_cos random_forest  0.4709  0.3437  0.4270  0.2313       NaN
+         rain         naive  0.3569  0.1274 -0.6372  0.0000       NaN
+         rain         ridge  0.2643  0.1282  0.1023  0.2595       NaN
+         rain random_forest  0.2657  0.1429  0.0927  0.2556       NaN
+          aqi       sarimax 21.0593 17.7708  0.4553 -0.0211       1.0
+       temp_c       sarimax  2.8110  2.3439  0.8051 -0.7290       1.0
+    precip_mm       sarimax  0.4513  0.1665 -0.0380  0.2729       1.0
+ humidity_pct       sarimax 10.8368  8.1369  0.5279  0.0967       1.0
+     uv_index       sarimax  0.8643  0.4537  0.7183 -1.3966       1.0
+wind_speed_ms       sarimax  0.7804  0.6168  0.0194  0.2396       1.0
+     wind_sin       sarimax  0.7068  0.6177 -0.1247  0.1145       1.0
+     wind_cos       sarimax  0.4899  0.3882  0.3799  0.2003       1.0
+          aqi          lstm 16.9713 13.4416  0.6463  0.1771       1.0
+       temp_c          lstm  1.7373  1.2811  0.9256 -0.0686       1.0
+    precip_mm          lstm  0.4385  0.1390  0.0203  0.2936       1.0
+ humidity_pct          lstm  9.9535  7.0301  0.6017  0.1703       1.0
+     uv_index          lstm  0.3736  0.1907  0.9474 -0.0360       1.0
+wind_speed_ms          lstm  0.8101  0.6543 -0.0567  0.2107       1.0
+     wind_sin          lstm  0.6196  0.5212  0.1356  0.2237       1.0
+     wind_cos          lstm  0.4715  0.3374  0.4256  0.2303       1.0
+         rain          lstm  0.2648  0.1272  0.0989  0.2581       1.0
