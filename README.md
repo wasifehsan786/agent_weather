@@ -4,7 +4,8 @@ An end-to-end, serverless system that forecasts **air quality and weather for Is
 ahead**, every hour, and adds an agent layer for alerts, a daily weather report and drift checks.
 
 **Dashboard:** https://agentweather-isb.streamlit.app
-**Report:** [`docs/report.md`](docs/report.md)
+**Report:** [`docs/report.md`](docs/report.md)  
+**Requirements checklist:** [`docs/requirements_checklist.md`](docs/requirements_checklist.md)
 
 Six metrics, forecast every hour for the next 24 hours:
 **AQI** (US scale), **temperature**, **precipitation** (mm/h and chance of rain), **humidity**,
