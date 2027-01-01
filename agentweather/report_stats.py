@@ -214,27 +214,36 @@ def live_accuracy(ledger: pd.DataFrame, feats: pd.DataFrame) -> dict:
     return out
 
 
+def _observed(window: pd.DataFrame, feats: pd.DataFrame) -> pd.DataFrame:
+    return drift.actuals_for(window, feats)
+
+
 def alert_quality(ledger: pd.DataFrame, feats: pd.DataFrame) -> dict:
-    """Apply the Alert Agent's fixed rules twice for every forecast run: once to the forecast
-    for the next 24 h (what the agent alerted on) and once to what was then observed in
-    those 24 h. Counts hits, false alarms and misses per rule group (metric, max/min)."""
+    """Apply the Alert Agent's fixed rules twice for every hourly run: once to the forecast
+    window the agent saw (newest forecast for each of the next 24 hours, as alerts.next_24h
+    builds it from the last 24 runs) and once to what was then observed in those hours.
+    Counts hits, false alarms and misses per rule group (metric, max/min)."""
     led = forecast.forecasts_only(ledger).copy()
-    led["issued_ts"] = pd.to_datetime(led["issued_ts"], utc=True)
-    joined = drift.actuals_for(led, feats)
-    if joined.empty:
+    if led.empty:
         return {}
+    led["issued_ts"] = pd.to_datetime(led["issued_ts"], utc=True)
     rule_groups = sorted({(m, k) for m, k, *_ in alerts.RULES} | {("humidity_pct", "muggy")})
     counts = {g: {"hit": 0, "false_alarm": 0, "miss": 0, "quiet": 0, "same_level": 0}
               for g in rule_groups}
     aqi_levels = {}
     runs = 0
-    for issued, g in joined.groupby("issued_ts"):
-        if g["target_ts"].nunique() < forecast.HORIZON_H:      # not all 24 h observed yet
+    for now in sorted(led["issued_ts"].unique()):
+        now = pd.Timestamp(now)
+        window = alerts.next_24h(led[led["issued_ts"] <= now], now)
+        if window["target_ts"].nunique() < forecast.HORIZON_H:   # agent saw a partial window
+            continue
+        joined = _observed(window, feats)
+        if joined["target_ts"].nunique() < forecast.HORIZON_H:   # not all 24 h observed yet
             continue
         runs += 1
-        fc = {(h["metric"], h["kind"]): h["level"] for h in alerts.evaluate(g)}
+        fc = {(h["metric"], h["kind"]): h["level"] for h in alerts.evaluate(joined)}
         obs = {(h["metric"], h["kind"]): h["level"]
-               for h in alerts.evaluate(g.assign(value=g["actual"]))}
+               for h in alerts.evaluate(joined.assign(value=joined["actual"]))}
         for grp in rule_groups:
             f, o = grp in fc, grp in obs
             key = "hit" if f and o else "false_alarm" if f else "miss" if o else "quiet"
@@ -299,6 +308,12 @@ def llm_calls(calls: pd.DataFrame, failures: pd.DataFrame) -> dict:
         for name, g in c.groupby(col):
             out[key][str(name)] = {"calls": int(len(g)), "ok": int((g["status"] == "ok").sum()),
                                    "failed": int((g["status"] != "ok").sum())}
+    c["day"] = pd.to_datetime(c["ts"], utc=True).dt.strftime("%Y-%m-%d")
+    out["by_day"] = {d: {"calls": int(len(g)), "failed": int((g["status"] != "ok").sum()),
+                         "failed_by_model": {str(m): int(n) for m, n in
+                                             g[g["status"] != "ok"]["model"].value_counts()
+                                             .items()}}
+                     for d, g in c.groupby("day")}
     bad = c[c["status"] != "ok"].copy()
     if len(bad):
         bad["reason"] = bad["status"] + ": " + bad["error"].fillna("").str.extract(
@@ -332,6 +347,31 @@ def drift_summary(table: pd.DataFrame) -> dict:
                               "samples"]].round(3).to_dict("records")}
 
 
+def drift_shift(feats: pd.DataFrame, now: pd.Timestamp) -> dict:
+    """What the data-drift check compares: the last 7 days against the same season in
+    earlier years. Means and PSI per feature, so a drift score can be read as a real change."""
+    if feats is None or feats.empty:
+        return {}
+    f = feats.copy()
+    f["ts"] = pd.to_datetime(f["ts"], utc=True)
+    live_start = now - pd.Timedelta(days=drift.LIVE_DAYS)
+    live = f[f["ts"] >= live_start]
+    ref = drift.seasonal_reference(f, live_start)
+    out = {"live_from": str(live_start), "reference_hours": int(len(ref))}
+    for c in drift.DATA_FEATURES:
+        if c in f:
+            out[c] = {"live_mean": _r(live[c].mean()), "reference_mean": _r(ref[c].mean()),
+                      "live_p90": _r(live[c].quantile(0.9)),
+                      "reference_p90": _r(ref[c].quantile(0.9)),
+                      "psi": _r(drift.psi(ref[c].to_numpy("float64"),
+                                          live[c].to_numpy("float64")), 3)}
+    # the same comparison year by year, for AQI
+    if "aqi" in f:
+        yr = ref.assign(year=ref["ts"].dt.year).groupby("year")["aqi"].mean()
+        out["aqi_mean_same_season_by_year"] = {str(int(k)): _r(v) for k, v in yr.items()}
+    return out
+
+
 def agent_stats(ledger, feats, alerts_table, reports, calls, failures, drift_table) -> dict:
     led = forecast.forecasts_only(ledger) if ledger is not None and len(ledger) else ledger
     runs = pd.to_datetime(led["issued_ts"], utc=True) if led is not None and len(led) else None
@@ -350,6 +390,8 @@ def agent_stats(ledger, feats, alerts_table, reports, calls, failures, drift_tab
         "weather_reports": reports_written(reports),
         "llm_calls": llm_calls(calls, failures),
         "drift": drift_summary(drift_table),
+        "drift_shift_now": drift_shift(feats, pd.Timestamp.now(tz="UTC").floor("h"))
+        if feats is not None and len(feats) else {},
     }
 
 

@@ -107,3 +107,20 @@ def test_live_accuracy_and_llm_and_drift():
     assert ds["checks"] == 1 and ds["events"] == 1 and ds["retraining_requested"] == 1
     s = R.agent_stats(ledger, feats, None, None, calls, None, d)
     assert s["forecast_agent"]["runs"] == 2 and s["forecast_agent"]["forecasts"] == 288
+
+
+def test_alert_window_built_from_last_24_runs():
+    """Real runs forecast ONE hour each (24 h ahead); the agent's window is the newest forecast
+    for each of the next 24 hours, taken from the last 24 runs."""
+    hours = pd.date_range("2026-12-20", periods=120, freq="h", tz="UTC")
+    feats = pd.DataFrame({"ts": hours, "aqi": 160.0, "temp_c": 10.0, "precip_mm": 0.0,
+                          "humidity_pct": 60.0, "uv_index": 2.0, "wind_speed_ms": 1.0,
+                          "wind_sin": 0.0, "wind_cos": 1.0})
+    rows = [{"metric": "aqi", "issued_ts": t, "target_ts": t + pd.Timedelta(hours=24),
+             "base_ts": t, "value": 155.0, "stale": 0} for t in hours[:60]]
+    q = R.alert_quality(pd.DataFrame(rows), feats)
+    # first full window exists at run 23 (targets 24..47 h); the last runs whose 24 h are all
+    # observed end at hour 95 -> runs 23..59 = 37 runs, all "warning" forecast and observed
+    assert q["runs_checked"] == 37
+    assert q["rule_groups"]["aqi max"]["hit"] == 37
+    assert q["aqi_level_forecast_vs_observed"] == {"warning -> warning": 37}
