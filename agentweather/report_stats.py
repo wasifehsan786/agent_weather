@@ -372,6 +372,33 @@ def drift_shift(feats: pd.DataFrame, now: pd.Timestamp) -> dict:
     return out
 
 
+def psi_baseline(feats: pd.DataFrame, start="2025-01-01", end="2026-10-31") -> dict:
+    """The data-drift check run on every week of the history, where nothing was wrong.
+    Shows how high PSI is in normal weeks, i.e. how often the threshold would fire anyway."""
+    if feats is None or feats.empty:
+        return {}
+    f = feats.copy()
+    f["ts"] = pd.to_datetime(f["ts"], utc=True)
+    weeks = pd.date_range(start, end, freq="7D", tz="UTC")
+    scores = {c: [] for c in drift.DATA_FEATURES if c in f}
+    for w in weeks:
+        live = f[(f["ts"] >= w) & (f["ts"] < w + pd.Timedelta(days=drift.LIVE_DAYS))]
+        ref = drift.seasonal_reference(f, w)
+        if len(live) < drift.MIN_LIVE_HOURS or len(ref) < 500:
+            continue
+        for c in scores:
+            scores[c].append(drift.psi(ref[c].to_numpy("float64"), live[c].to_numpy("float64")))
+    out = {"weeks": len(next(iter(scores.values()), [])), "from": start, "to": end,
+           "threshold": drift.PSI_THRESHOLD}
+    for c, v in scores.items():
+        v = np.array([x for x in v if not np.isnan(x)])
+        if len(v):
+            out[c] = {"median": _r(np.median(v), 3), "p90": _r(np.quantile(v, 0.9), 3),
+                      "p95": _r(np.quantile(v, 0.95), 3), "p99": _r(np.quantile(v, 0.99), 3),
+                      "weeks_over_threshold_pct": _r(100 * (v >= drift.PSI_THRESHOLD).mean(), 1)}
+    return out
+
+
 def agent_stats(ledger, feats, alerts_table, reports, calls, failures, drift_table) -> dict:
     led = forecast.forecasts_only(ledger) if ledger is not None and len(ledger) else ledger
     runs = pd.to_datetime(led["issued_ts"], utc=True) if led is not None and len(led) else None
@@ -390,6 +417,7 @@ def agent_stats(ledger, feats, alerts_table, reports, calls, failures, drift_tab
         "weather_reports": reports_written(reports),
         "llm_calls": llm_calls(calls, failures),
         "drift": drift_summary(drift_table),
+        "psi_in_normal_weeks": psi_baseline(feats) if feats is not None and len(feats) else {},
         "drift_shift_now": drift_shift(feats, pd.Timestamp.now(tz="UTC").floor("h"))
         if feats is not None and len(feats) else {},
     }

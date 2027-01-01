@@ -124,3 +124,11 @@ def test_alert_window_built_from_last_24_runs():
     assert q["runs_checked"] == 37
     assert q["rule_groups"]["aqi max"]["hit"] == 37
     assert q["aqi_level_forecast_vs_observed"] == {"warning -> warning": 37}
+
+
+def test_psi_baseline_counts_weeks():
+    hours = pd.date_range("2023-01-01", "2026-12-31", freq="h", tz="UTC")
+    rng = np.random.default_rng(1)
+    feats = pd.DataFrame({"ts": hours, "aqi": rng.normal(100, 10, len(hours))})
+    b = R.psi_baseline(feats, "2026-01-01", "2026-03-01")
+    assert b["weeks"] == 9 and b["aqi"]["weeks_over_threshold_pct"] == 0.0   # same noise
