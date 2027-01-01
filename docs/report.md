@@ -15,7 +15,7 @@ used for this report is in [`docs/report_numbers/`](report_numbers/).
 1. [Data sources](#1-data-sources)
 2. [Fusion and imputation](#2-fusion-and-imputation)
 3. [Model choices and results](#3-model-choices-and-results)
-4. Issues and fixes (to be written)
+4. [Issues and fixes](#4-issues-and-fixes)
 5. Agent performance (to be written)
 
 ---
@@ -414,3 +414,147 @@ What this shows:
 - The validation window (Sep-Dec) mixes two seasons. The winter test covers the worst air-quality
   season separately.
 - Rain is rare in the validation period, so the rain scores rest on few wet hours.
+
+---
+
+## 4. Issues and fixes
+
+Every problem was logged when it happened, with the evidence and the fix. The full log has
+**28 entries**: [`docs/issues_and_fixes.md`](issues_and_fixes.md). This section groups them by cause
+and gives the main lessons. Numbers in brackets (#) point to the log.
+
+### 4.1 Overview
+
+| Group | Issues | Main lesson |
+|---|---|---|
+| Scheduling | #4, #12, #19 | GitHub's hourly schedule is not reliable enough for hourly data |
+| Hopsworks cost and speed | #7, #10, #14, #16, #26, #28 | on the free tier, every write and every background job has a real cost |
+| Hopsworks outages | #3, #9, #15, #20, #25 | the platform sometimes fails for minutes or hours; every call needs a retry, and no outage may lose data |
+| Data sources | #5, #6, #8, #11, #17 | sources disagree, and history is not available for all of them |
+| Modelling and registry | #13, #18, #21 | comparing scores is only fair on the same window |
+| LLM and agents | #23, #24, #25 | the fallback must work, and the system must notice when the LLM is back |
+| Packaging and set-up | #1, #2, #22, #27 | each job installs only what it needs, so an import in the wrong place breaks it |
+
+### 4.2 Scheduling: runs that never started (#4, #12, #19)
+
+**Problem.** From 15 to 25 Nov, GitHub's own hourly schedule started only 2 to 4 runs a day
+instead of 24 (about 22 runs in 157 hours). Later, GitHub started the nightly maintenance 5 hours
+late, and it pushed out an hourly run.
+
+**Fix.** A free outside timer (cron-job.org) now starts the hourly run through the GitHub API, with
+a token that can only start workflows in this repository. GitHub's own schedule stays on as a backup.
+Maintenance is started by the feature pipeline right after the 02:00 PKT run, in a quiet gap.
+
+**Result.** 236 of the 268 missing live hours fall in 15-26 Nov. Since 4 Dec, 99.7% of live hours
+arrived (section 1.4). All missing hours were refilled by the daily backfill, so no hour is missing
+from the table.
+
+### 4.3 Hopsworks cost and speed (#7, #10, #14, #16, #26, #28)
+
+**Problem 1: the free budget ran out (#14).** The free tier gives $10 of compute a month. It was used
+up in November and almost half of it again in the first 2 days of December. The cause was not our
+code: after **every insert**, Hopsworks started an automatic statistics job (PySpark, 3-5 minutes),
+about 48 times a day.
+
+**Fix.** Automatic statistics are turned off on every feature group (`no_statistics()` in every
+writer). Our own EDA report, which runs on GitHub for free, covers the statistics we need.
+**Result:** spending stopped growing and stayed at **$4.81** at every check in the following weeks.
+
+**Problem 2: writes got slower every day (#7, #10, #16, #26).** Saving **one** hourly row went from
+2 minutes to 15-24 minutes. The tables are stored in Delta format, and the writer used by the free
+tier (delta-rs) writes no checkpoints, so opening a table replays its whole history of changes.
+Later, the Agents run (3-4 writes per run) went from 11 to 22 minutes, and 3 runs hit their time limit.
+
+**Fix.** A nightly **table maintenance** job (compact, checkpoint, clean the log, vacuum) runs with
+delta-rs on the GitHub runner, so it uses no Hopsworks compute. The Agents run now makes **one**
+Forecast Ledger write per run (forecasts and shared state together), and the alerts table is written
+only when the alerts change. Every write logs how long it took.
+**Result:** the Agents run takes about **10 minutes** again (median, 29-31 Dec), and hourly ingestion
+about 14 minutes. One ingestion run still took 28 minutes on 30 Dec, so its limit was raised to 45
+minutes (#28).
+
+### 4.4 Hopsworks outages (#3, #9, #15, #20, #25)
+
+**Problem.** Hopsworks sometimes answered with errors that had nothing to do with our code: storage
+time-outs on write, HTTP 503 at login, query-service errors on read. On 3 Dec, 8 hourly runs failed
+in a row during a storage outage. On 17 Dec, an unreadable Forecast Ledger made the Alert Agent crash.
+
+**Fix.** Every login (5 tries), write (4 tries) and read (4 tries) retries with a growing wait.
+An unreadable table now gives an empty result instead of a crash, and the Alert Agent always checks
+the forecast made in the same run. The daily backfill refills any hour lost in an outage.
+**Result:** the last 30 runs of ingestion, the feature pipeline, the agents and training all
+succeeded (checked 1 Jan 2027).
+
+### 4.5 Data sources (#5, #6, #8, #11, #17)
+
+**Problem 1: history (#5, #6, #8).** AQICN has no history and OpenWeather's weather history is not
+free, so almost all training data had to come from Open-Meteo. Long Open-Meteo requests timed out.
+
+**Fix.** Open-Meteo history from 1 Jan 2023, fetched in 30-day chunks with retries; OpenWeather's
+free **pollution** history for the same period.
+
+**Problem 2: the sources disagree on air quality (#11).** The first fused table took AQI from
+Open-Meteo in the history but from AQICN live. The EDA showed the two differ a lot, so the live
+forecasts would have started from values on a different scale than the training data.
+
+**Fix.** AQI, PM2.5 and PM10 come from Open-Meteo only, for history and live (section 2.1).
+
+**Problem 3: partial failures were thrown away (#17).** When Open-Meteo's air-quality service
+failed, the good weather part of the same call was thrown away, and the logs only said `HTTPError`.
+
+**Fix.** Weather and air quality are used separately; logs show the HTTP status and reason (never the
+keys); the backfill also fills empty values in hours that exist.
+
+### 4.6 Modelling and the registry (#13, #18, #21)
+
+**Problem 1: SARIMAX ran out of memory (#18).** On the full hourly series, the Kalman filter kept
+a matrix for every hour and needed more than 7 GB.
+
+**Fix.** The filter keeps only what the forecast needs and starts 30 days before validation. The fast
+24-hour forecast from every hour is checked against statsmodels' own forecast in the tests. A full run
+now takes about 1 minute.
+
+**Problem 2: unfair comparisons in the registry (#13, #21).** Each model version's stored score
+comes from a different validation window, so those scores cannot be compared. Picking the "best"
+stored score as the model in use meant almost any new model "won" (23 replacements in 2 weeks,
+section 3.7).
+
+**Fix.** The new model and the model in use are both scored on the **same, newest** window; the new
+one must be at least 0.5% better; the model in use is the newest version.
+**Result:** 5 replacements in the 19 days after the fix, each one a real improvement.
+
+### 4.7 LLM and agents (#23, #24, #25)
+
+**Problem 1 (#23).** On the first Alert Agent run, both Gemini calls failed: the pasted API key
+ended with a newline. The error text also showed the first characters of the key.
+
+**Fix.** The key is trimmed before use, and any part of the key is removed from error messages
+before they are logged (test added). The template fallback wrote the alerts, as designed.
+
+**Problem 2 (#24).** After the key was fixed, the Alert Agent kept reusing the template text from
+the failed run, so the LLM was never called again.
+
+**Fix.** Each alert row records who wrote the text (`llm` or `template`) and whether it was reused.
+Only LLM text is reused, so after a fallback the LLM is tried again in the next run.
+
+### 4.8 Packaging and set-up (#1, #2, #22, #27)
+
+**Problem.** Each workflow installs only the packages it needs, to stay fast. Three times, an import
+in the wrong place broke a job that did not have that package: the tests (#1), the nightly maintenance
+(it imported joblib through the Forecast Agent, 3 failed nights, #22), and the first dashboard deploy
+(it imported the training code, #27).
+
+**Fix.** Heavy packages are imported only where they are used. Two tests import the maintenance job
+and the dashboard with the machine-learning packages **blocked**, so this cannot come back unnoticed.
+
+### 4.9 What we learned
+
+1. **Free services fail in ways you cannot control** (schedules, outages, budgets), so the system
+   was built to **record** failures, **retry** and **refill**, not to assume success.
+2. **Measure before optimising.** Each slowdown was fixed only after logging the time of each step
+   (#16, #26); the cause was never where it first looked.
+3. **One consistent source beats more sources** when they disagree (#11).
+4. **A fair comparison needs the same data** for both sides, in model evaluation and in the registry
+   (#21).
+5. **A fallback must be tested in real use.** The template fallback worked from the first day, but it
+   took a real failure to find that the system did not go back to the LLM (#24).
