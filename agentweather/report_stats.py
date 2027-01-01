@@ -9,6 +9,8 @@ Section "data" (report sections 1 and 2):
     imputation (gaps of at most MAX_GAP_H hours) and how many were left empty.
 
 Section "models" (report section 3): every registered model version per metric.
+Section "agents" (report section 5): live forecast accuracy, alert quality (the alert rules
+applied to the forecast and to what was then observed), LLM calls and failures, drift checks.
 
 Run:  python -m agentweather.report_stats          (writes report_output/data_stats.json)
 """
@@ -22,7 +24,7 @@ import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 
-from . import config, features
+from . import alerts, config, drift, features, forecast
 
 log = logging.getLogger("agentweather.report_stats")
 
@@ -179,6 +181,178 @@ def model_history(mr) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- agents (report section 5)
+
+def _naive_for(joined: pd.DataFrame, feats: pd.DataFrame) -> pd.Series:
+    """The naive forecast for each ledger row: the observed value 24 h before the target."""
+    f = feats.copy()
+    f["ts"] = pd.to_datetime(f["ts"], utc=True)
+    f = f.drop_duplicates("ts", keep="last").set_index("ts")
+    if "precip_mm" in f:
+        f["rain"] = (f["precip_mm"] >= drift.RAIN_THRESHOLD_MM).astype("float64")
+    prev = joined["target_ts"] - pd.Timedelta(hours=24)
+    return pd.Series([f.at[t, m] if t in f.index and m in f.columns else np.nan
+                      for t, m in zip(prev, joined["metric"])], index=joined.index)
+
+
+def live_accuracy(ledger: pd.DataFrame, feats: pd.DataFrame) -> dict:
+    """Error of the real hourly forecasts (Forecast Ledger) against what was observed,
+    next to the naive forecast on exactly the same hours."""
+    led = forecast.forecasts_only(ledger)
+    joined = drift.actuals_for(led, feats)
+    if joined.empty:
+        return {}
+    joined["naive"] = _naive_for(joined, feats)
+    joined = joined.dropna(subset=["naive"])
+    out = {}
+    for m, g in joined.groupby("metric"):
+        err, nerr = g["value"] - g["actual"], g["naive"] - g["actual"]
+        rmse, nrmse = float(np.sqrt((err ** 2).mean())), float(np.sqrt((nerr ** 2).mean()))
+        out[m] = {"forecasts": int(len(g)), "rmse": _r(rmse, 3), "mae": _r(err.abs().mean(), 3),
+                  "bias": _r(err.mean(), 3), "naive_rmse": _r(nrmse, 3),
+                  "skill_pct": _r(100 * (1 - rmse / nrmse), 1) if nrmse else None}
+    return out
+
+
+def alert_quality(ledger: pd.DataFrame, feats: pd.DataFrame) -> dict:
+    """Apply the Alert Agent's fixed rules twice for every forecast run: once to the forecast
+    for the next 24 h (what the agent alerted on) and once to what was then observed in
+    those 24 h. Counts hits, false alarms and misses per rule group (metric, max/min)."""
+    led = forecast.forecasts_only(ledger).copy()
+    led["issued_ts"] = pd.to_datetime(led["issued_ts"], utc=True)
+    joined = drift.actuals_for(led, feats)
+    if joined.empty:
+        return {}
+    rule_groups = sorted({(m, k) for m, k, *_ in alerts.RULES} | {("humidity_pct", "muggy")})
+    counts = {g: {"hit": 0, "false_alarm": 0, "miss": 0, "quiet": 0, "same_level": 0}
+              for g in rule_groups}
+    aqi_levels = {}
+    runs = 0
+    for issued, g in joined.groupby("issued_ts"):
+        if g["target_ts"].nunique() < forecast.HORIZON_H:      # not all 24 h observed yet
+            continue
+        runs += 1
+        fc = {(h["metric"], h["kind"]): h["level"] for h in alerts.evaluate(g)}
+        obs = {(h["metric"], h["kind"]): h["level"]
+               for h in alerts.evaluate(g.assign(value=g["actual"]))}
+        for grp in rule_groups:
+            f, o = grp in fc, grp in obs
+            key = "hit" if f and o else "false_alarm" if f else "miss" if o else "quiet"
+            counts[grp][key] += 1
+            counts[grp]["same_level"] += int(f and o and fc[grp] == obs[grp])
+        pair = (fc.get(("aqi", "max"), "none"), obs.get(("aqi", "max"), "none"))
+        aqi_levels[pair] = aqi_levels.get(pair, 0) + 1
+    groups = {}
+    for (m, k), c in counts.items():
+        if c["hit"] + c["false_alarm"] + c["miss"] == 0:
+            continue
+        fired, happened = c["hit"] + c["false_alarm"], c["hit"] + c["miss"]
+        groups[f"{m} {k}"] = {**c,
+                              "precision_pct": _r(100 * c["hit"] / fired) if fired else None,
+                              "recall_pct": _r(100 * c["hit"] / happened) if happened else None}
+    return {"runs_checked": runs, "rule_groups": groups,
+            "aqi_level_forecast_vs_observed": {f"{a} -> {b}": n
+                                               for (a, b), n in sorted(aqi_levels.items())},
+            "rule_groups_never_triggered": [f"{m} {k}" for (m, k), c in counts.items()
+                                            if c["hit"] + c["false_alarm"] + c["miss"] == 0]}
+
+
+def alerts_issued(table: pd.DataFrame) -> dict:
+    if table is None or table.empty:
+        return {}
+    t = table.copy()
+    runs = t.drop_duplicates("issued_ts")
+    src = runs["text_source"].value_counts().to_dict() if "text_source" in runs else {}
+    return {"alert_rows": int(len(t)), "runs_with_alert_text": int(len(runs)),
+            "first": str(pd.to_datetime(t["issued_ts"], utc=True).min()),
+            "new_or_upgraded_alerts": int(t.get("is_new", pd.Series(dtype=int)).sum()),
+            "by_hazard_and_level": t.groupby(["hazard", "level"]).size()
+            .rename("rows").reset_index().to_dict("records"),
+            "text_written_by_runs": {str(k): int(v) for k, v in src.items()},
+            "runs_reusing_text": int(runs.get("reused", pd.Series(dtype=int)).sum())}
+
+
+def reports_written(table: pd.DataFrame) -> dict:
+    if table is None or table.empty:
+        return {}
+    src = table["text_source"].value_counts().to_dict() if "text_source" in table else {}
+    return {"reports": int(len(table)),
+            "first": str(pd.to_datetime(table["issued_ts"], utc=True).min()),
+            "written_by": {str(k): int(v) for k, v in src.items()}}
+
+
+def llm_calls(calls: pd.DataFrame, failures: pd.DataFrame) -> dict:
+    if calls is None or calls.empty:
+        return {}
+    c = calls.copy()
+    ok = c[c["status"] == "ok"]
+    out = {"calls": int(len(c)), "ok": int(len(ok)),
+           "failed": int((c["status"] != "ok").sum()),
+           "failed_pct": _r(100 * (c["status"] != "ok").mean()),
+           "first": str(pd.to_datetime(c["ts"], utc=True).min()),
+           "by_agent": {}, "by_model": {}, "failure_reasons": {},
+           "latency_ms_ok": {"median": _r(ok["latency_ms"].median(), 0),
+                             "p95": _r(ok["latency_ms"].quantile(0.95), 0),
+                             "max": _r(ok["latency_ms"].max(), 0)} if len(ok) else {},
+           "failure_log_rows": int(len(failures)) if failures is not None else 0}
+    for col, key in (("agent", "by_agent"), ("model", "by_model")):
+        for name, g in c.groupby(col):
+            out[key][str(name)] = {"calls": int(len(g)), "ok": int((g["status"] == "ok").sum()),
+                                   "failed": int((g["status"] != "ok").sum())}
+    bad = c[c["status"] != "ok"].copy()
+    if len(bad):
+        bad["reason"] = bad["status"] + ": " + bad["error"].fillna("").str.extract(
+            r"^(HTTP \d+|[A-Za-z]+Error|no answer within \d+ s|wrong number of alerts|"
+            r"[a-z ]{0,40})", expand=False).fillna("").str.strip()
+        out["failure_reasons"] = {str(k): int(v) for k, v in
+                                  bad["reason"].value_counts().items()}
+    return out
+
+
+def drift_summary(table: pd.DataFrame) -> dict:
+    if table is None or table.empty:
+        return {}
+    d = table.copy()
+    d["ts"] = pd.to_datetime(d["ts"], utc=True)
+    events = d[d["drifted"] == 1]
+    latest = d[d["ts"] == d["ts"].max()]
+    return {"checks": int(d["ts"].nunique()), "first": str(d["ts"].min()),
+            "rows": int(len(d)), "events": int(len(events)),
+            "checks_with_drift": int(events["ts"].nunique()),
+            "retraining_requested": int((events.drop_duplicates("ts")["action"]
+                                         .str.contains("retraining requested")
+                                         & ~events.drop_duplicates("ts")["action"]
+                                         .str.contains("already")).sum()),
+            "events_by_metric": events.groupby(["drift_type", "metric"]).size()
+            .rename("days").reset_index().to_dict("records"),
+            "score_range_by_metric": d.groupby(["drift_type", "metric"])["score"]
+            .agg(["min", "median", "max"]).round(3).reset_index().to_dict("records"),
+            "latest_check": str(d["ts"].max()),
+            "latest": latest[["drift_type", "metric", "score", "threshold", "drifted",
+                              "samples"]].round(3).to_dict("records")}
+
+
+def agent_stats(ledger, feats, alerts_table, reports, calls, failures, drift_table) -> dict:
+    led = forecast.forecasts_only(ledger) if ledger is not None and len(ledger) else ledger
+    runs = pd.to_datetime(led["issued_ts"], utc=True) if led is not None and len(led) else None
+    return {
+        "forecast_agent": {
+            "runs": int(runs.nunique()) if runs is not None else 0,
+            "first_run": str(runs.min()) if runs is not None else None,
+            "last_run": str(runs.max()) if runs is not None else None,
+            "forecasts": int(len(led)) if led is not None else 0,
+            "stale_runs": int(led.drop_duplicates("issued_ts")["stale"].fillna(0).astype(int)
+                              .sum()) if led is not None and "stale" in led else 0,
+            "live_accuracy": live_accuracy(ledger, feats) if runs is not None else {},
+        },
+        "alert_quality": alert_quality(ledger, feats) if runs is not None else {},
+        "alerts_issued": alerts_issued(alerts_table),
+        "weather_reports": reports_written(reports),
+        "llm_calls": llm_calls(calls, failures),
+        "drift": drift_summary(drift_table),
+    }
+
+
 def data_stats(raw: pd.DataFrame) -> dict:
     df = _prep(raw)
     return {
@@ -204,10 +378,29 @@ def main() -> int:
     raw = read_with_retry(fs.get_feature_group(config.RAW_FG_NAME, version=config.RAW_FG_VERSION))
     stats = data_stats(raw)
     stats["models"] = model_history(project.get_model_registry())
+
+    from .agents import CALL_LOG_FG, FAILURE_LOG_FG
+    from .feature_pipeline import FEATURES_FG_NAME, FEATURES_FG_VERSION
+    from .report import REPORTS_FG_NAME, REPORTS_FG_VERSION
+
+    def table(name, version):
+        try:
+            return read_with_retry(fs.get_feature_group(name, version=version))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not read %s: %s", name, type(exc).__name__)
+            return pd.DataFrame()
+
+    feats = table(FEATURES_FG_NAME, FEATURES_FG_VERSION)
+    stats["agents"] = agent_stats(
+        table(forecast.LEDGER_FG_NAME, forecast.LEDGER_FG_VERSION), feats,
+        table(alerts.ALERTS_FG_NAME, alerts.ALERTS_FG_VERSION),
+        table(REPORTS_FG_NAME, REPORTS_FG_VERSION),
+        table(*CALL_LOG_FG), table(*FAILURE_LOG_FG),
+        table(drift.DRIFT_FG_NAME, drift.DRIFT_FG_VERSION))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "data_stats.json").write_text(json.dumps(stats, indent=2))
-    print(json.dumps(stats, indent=2))
+    (out / "data_stats.json").write_text(json.dumps(stats, indent=2, default=str))
+    print(json.dumps(stats, indent=2, default=str))
     return 0
 
 

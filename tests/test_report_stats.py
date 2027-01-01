@@ -51,3 +51,59 @@ def test_model_history_newest_is_in_use():
     assert h["aqi"]["versions"] == 2
     assert h["aqi"]["in_use"]["family"] == "ridge" and h["aqi"]["in_use"]["val_rmse"] == 16.9
     assert h["temp_c"]["in_use"] is None
+
+
+def _agents_data():
+    hours = pd.date_range("2026-12-20", periods=96, freq="h", tz="UTC")
+    feats = pd.DataFrame({"ts": hours, "aqi": 120.0, "temp_c": 10.0, "precip_mm": 0.0,
+                          "humidity_pct": 60.0, "uv_index": 2.0, "wind_speed_ms": 1.0,
+                          "wind_sin": 0.0, "wind_cos": 1.0})
+    feats.loc[feats["ts"] >= hours[60], "aqi"] = 160.0   # unhealthy from hour 60
+    rows = []
+    for issued in (hours[30], hours[50]):                  # two hourly runs
+        for k in range(1, 25):
+            t = issued + pd.Timedelta(hours=k)
+            for m, v in {"aqi": 130.0, "temp_c": 10.5, "precip_mm": 0.0,
+                         "humidity_pct": 60.0, "uv_index": 2.0,
+                         "wind_speed_ms": 1.0}.items():
+                rows.append({"city": "islamabad", "base_ts": t - pd.Timedelta(hours=24),
+                             "metric": m, "target_ts": t, "value": v, "model_family": "ridge",
+                             "model_version": 1, "issued_ts": issued, "stale": 0,
+                             "horizon_h": 24, "state_json": ""})
+    rows.append({"metric": "_agent_state", "issued_ts": hours[50], "target_ts": hours[50],
+                 "value": 0.0, "state_json": "{}", "base_ts": hours[50]})
+    return pd.DataFrame(rows), feats
+
+
+def test_alert_quality_hits_and_misses():
+    ledger, feats = _agents_data()
+    q = R.alert_quality(ledger, feats)
+    assert q["runs_checked"] == 2
+    aqi = q["rule_groups"]["aqi max"]
+    # both runs forecast AQI 130 (advisory): run 1 observed 120 (advisory) -> hit, same level;
+    # run 2 observed up to 160 (warning) -> hit, level too low
+    assert aqi["hit"] == 2 and aqi["same_level"] == 1 and aqi["precision_pct"] == 100.0
+    assert q["aqi_level_forecast_vs_observed"] == {"advisory -> advisory": 1,
+                                                   "advisory -> warning": 1}
+    assert "temp_c min" in q["rule_groups_never_triggered"]
+
+
+def test_live_accuracy_and_llm_and_drift():
+    ledger, feats = _agents_data()
+    acc = R.live_accuracy(ledger, feats)
+    assert acc["temp_c"]["rmse"] == 0.5 and acc["temp_c"]["naive_rmse"] == 0.0
+    calls = pd.DataFrame({"ts": pd.Timestamp("2026-12-20", tz="UTC"),
+                          "agent": ["alert", "alert", "report"],
+                          "model": ["m1", "m2", "m1"], "status": ["http_error", "ok", "ok"],
+                          "error": ["HTTP 503: busy", "", ""], "latency_ms": [900, 2000, 4000]})
+    llm = R.llm_calls(calls, calls[calls["status"] != "ok"])
+    assert llm["failed"] == 1 and llm["failure_reasons"] == {"http_error: HTTP 503": 1}
+    assert llm["by_agent"]["alert"] == {"calls": 2, "ok": 1, "failed": 1}
+    d = pd.DataFrame({"ts": [pd.Timestamp("2026-12-20", tz="UTC")] * 2, "drift_type": "data",
+                      "metric": ["aqi", "temp_c"], "score": [2.0, 0.1], "threshold": 0.25,
+                      "drifted": [1, 0], "samples": 168,
+                      "action": ["team alerted, retraining requested", "none"]})
+    ds = R.drift_summary(d)
+    assert ds["checks"] == 1 and ds["events"] == 1 and ds["retraining_requested"] == 1
+    s = R.agent_stats(ledger, feats, None, None, calls, None, d)
+    assert s["forecast_agent"]["runs"] == 2 and s["forecast_agent"]["forecasts"] == 288
