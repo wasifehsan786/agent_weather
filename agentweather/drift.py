@@ -4,7 +4,15 @@ Data drift  - are the live inputs unlike the training data?
     The last LIVE_DAYS days of each key input are compared with training data from the
     same time of year (day of year within +/- SEASON_DAYS, in earlier years), so winter is
     compared with earlier winters, not with the whole year. Score: Population Stability
-    Index (PSI) on 10 bins cut at the reference quantiles. PSI >= 0.25 = significant drift.
+    Index (PSI) on 10 bins cut at the reference quantiles.
+    Threshold: each input gets its own, learned from the history. The same check is run on
+    every week of the two years before (weeks where nothing was wrong), and the threshold is
+    the level that CALIBRATION_Q of those normal weeks stay under (never below
+    PSI_THRESHOLD = 0.25          # lowest threshold allowed (the usual PSI rule of thumb)
+CALIBRATION_Q = 0.99          # threshold = 99th percentile of PSI in normal weeks
+CALIBRATION_DAYS = 730        # normal weeks are taken from the last two years, the usual rule of thumb). The fixed 0.25 alone fired on 97% of
+    normal weeks for AQI: one week of hourly weather covers a much narrower range than six
+    weeks from three earlier years, so PSI is high even when nothing has changed.
 
 Model drift - are the forecasts worse than usual?
     Forecasts in the Forecast Ledger whose target hour has passed are joined with what
@@ -26,7 +34,9 @@ DRIFT_FG_NAME = "drift_log"
 DRIFT_FG_VERSION = 1
 LIVE_DAYS = 7
 SEASON_DAYS = 21
-PSI_THRESHOLD = 0.25
+PSI_THRESHOLD = 0.25          # lowest threshold allowed (the usual PSI rule of thumb)
+CALIBRATION_Q = 0.99          # threshold = 99th percentile of PSI in normal weeks
+CALIBRATION_DAYS = 730        # normal weeks are taken from the last two years
 RATIO_THRESHOLD = 1.5
 MIN_LIVE_HOURS = 72          # fewer matched hours than this: too little evidence, no verdict
 RETRAIN_COOLDOWN = pd.Timedelta(hours=24)
@@ -63,21 +73,54 @@ def seasonal_reference(feats: pd.DataFrame, live_start: pd.Timestamp) -> pd.Data
     return past[dist <= SEASON_DAYS]
 
 
+def normal_week_psi(feats: pd.DataFrame, live_start: pd.Timestamp,
+                    features: list[str] | None = None) -> dict[str, np.ndarray]:
+    """PSI of every week in the CALIBRATION_DAYS before the live window, each against its own
+    seasonal reference: how high the score is when nothing is wrong."""
+    features = [f for f in (features or DATA_FEATURES) if f in feats]
+    ts = pd.to_datetime(feats["ts"], utc=True)
+    f = feats.assign(ts=ts)
+    end = live_start - pd.Timedelta(days=LIVE_DAYS)
+    weeks = pd.date_range(live_start - pd.Timedelta(days=CALIBRATION_DAYS), end,
+                          freq=f"{LIVE_DAYS}D")
+    scores = {c: [] for c in features}
+    for w in weeks:
+        week = f[(f["ts"] >= w) & (f["ts"] < w + pd.Timedelta(days=LIVE_DAYS))]
+        ref = seasonal_reference(f, w)
+        if len(week) < MIN_LIVE_HOURS or len(ref) < 500:
+            continue
+        for c in features:
+            scores[c].append(psi(ref[c].to_numpy("float64"), week[c].to_numpy("float64")))
+    return {c: np.array([x for x in v if not np.isnan(x)]) for c, v in scores.items()}
+
+
+def calibrated_thresholds(feats: pd.DataFrame, live_start: pd.Timestamp) -> dict[str, float]:
+    out = {}
+    for c, v in normal_week_psi(feats, live_start).items():
+        q = float(np.quantile(v, CALIBRATION_Q)) if len(v) >= 20 else PSI_THRESHOLD
+        out[c] = round(max(PSI_THRESHOLD, q), 3)
+    return out
+
+
 def data_drift(feats: pd.DataFrame, now: pd.Timestamp) -> list[dict]:
     live_start = now - pd.Timedelta(days=LIVE_DAYS)
     ts = pd.to_datetime(feats["ts"], utc=True)
     live = feats[ts >= live_start]
     ref = seasonal_reference(feats, live_start)
+    thresholds = calibrated_thresholds(feats, live_start)
     rows = []
     for f in DATA_FEATURES:
         if f not in feats:
             continue
         n = int(live[f].notna().sum())
         score = psi(ref[f].to_numpy("float64"), live[f].to_numpy("float64"))
+        limit = thresholds.get(f, PSI_THRESHOLD)
         rows.append({"metric": f, "drift_type": "data", "score": score,
-                     "threshold": PSI_THRESHOLD, "samples": n,
-                     "reference": f"same season in earlier years ({len(ref)} hours)",
-                     "drifted": int(n >= MIN_LIVE_HOURS and score >= PSI_THRESHOLD)})
+                     "threshold": limit, "samples": n,
+                     "reference": f"same season in earlier years ({len(ref)} hours); "
+                                  f"threshold = {int(100 * CALIBRATION_Q)}th percentile of "
+                                  f"PSI in normal weeks (min {PSI_THRESHOLD})",
+                     "drifted": int(n >= MIN_LIVE_HOURS and score >= limit)})
     return rows
 
 

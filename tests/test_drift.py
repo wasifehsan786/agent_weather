@@ -82,3 +82,19 @@ def test_daily_slot_and_retrain_cooldown():
     quiet = [dict(checks[0], drifted=0, score=0.05)]
     log3, act3 = drift.decide(quiet, None, NOW)
     assert not act3["alert"] and log3["action"].iloc[0] == "none"
+
+
+def test_threshold_is_learned_from_normal_weeks():
+    """Weather that changes week to week (slow weather regimes) gives a high PSI in normal
+    weeks; the learned threshold sits above that, so an ordinary week is not drift, but a
+    shift far beyond anything seen in the history still is."""
+    rng = np.random.default_rng(3)
+    ts = pd.date_range(pd.Timestamp("2023-01-01", tz="UTC"), NOW, freq="h")
+    weekly = np.repeat(rng.normal(0, 25, len(ts) // 168 + 1), 168)[:len(ts)]
+    df = pd.DataFrame({"ts": ts, "aqi": 120 + weekly + rng.normal(0, 5, len(ts))})
+    limits = drift.calibrated_thresholds(df, NOW - pd.Timedelta(days=drift.LIVE_DAYS))
+    assert limits["aqi"] > 1.0                                # normal weeks already exceed 0.25
+    assert {r["metric"]: r for r in drift.data_drift(df, NOW)}["aqi"]["drifted"] == 0
+    live = df["ts"] >= NOW - pd.Timedelta(days=drift.LIVE_DAYS)
+    df.loc[live, "aqi"] += 300
+    assert {r["metric"]: r for r in drift.data_drift(df, NOW)}["aqi"]["drifted"] == 1

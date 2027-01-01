@@ -162,7 +162,8 @@ with tabs[2]:
         when = last["ts"].iloc[0].tz_convert(D.LOCAL_TZ).strftime("%a %d %b, %H:%M")
         st.markdown(f"### Latest check · {when}")
         st.caption("Data drift: PSI of the last 7 days against the same season in earlier "
-                   "years (drift at 0.25). Model drift: recent forecast error divided by "
+                   "years (drift above each input's own threshold: the level 99% of normal weeks in the "
+                   "last two years stay under, at least 0.25). Model drift: recent forecast error divided by "
                    "the usual validation error (drift at 1.5).")
         st.altair_chart(alt.Chart(last).mark_bar().encode(
             x=alt.X("share_of_threshold:Q", title="score / threshold (1 = drift)"),

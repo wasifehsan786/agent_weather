@@ -20,7 +20,9 @@ log = logging.getLogger("agentweather.llm")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # Tried in order; the first model that answers is used. Override with GEMINI_MODEL.
 # (gemini-2.5-flash is no longer offered to new keys, Dec 2026.)
-MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+# Order from the call log (16 Dec - 1 Jan): gemini-3.5-flash-lite answered 31 of 32 calls;
+# gemini-flash-latest only 6 of 40 (mostly no answer within TIMEOUT_S, or HTTP 503 "busy").
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"]
 BUSY_STATUS = {429, 503}   # "high demand" / rate limit: wait once, then try again
 BUSY_WAIT_S = 8
 TIMEOUT_S = 40

@@ -130,5 +130,6 @@ def test_psi_baseline_counts_weeks():
     hours = pd.date_range("2023-01-01", "2026-12-31", freq="h", tz="UTC")
     rng = np.random.default_rng(1)
     feats = pd.DataFrame({"ts": hours, "aqi": rng.normal(100, 10, len(hours))})
-    b = R.psi_baseline(feats, "2026-01-01", "2026-03-01")
-    assert b["weeks"] == 9 and b["aqi"]["weeks_over_threshold_pct"] == 0.0   # same noise
+    b = R.psi_baseline(feats, pd.Timestamp("2026-12-31", tz="UTC"))
+    assert b["weeks"] >= 90 and b["aqi"]["weeks_over_fixed_threshold_pct"] == 0.0
+    assert b["aqi"]["calibrated_threshold"] == 0.25      # never below the rule of thumb
