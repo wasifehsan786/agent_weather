@@ -16,7 +16,7 @@ used for this report is in [`docs/report_numbers/`](report_numbers/).
 2. [Fusion and imputation](#2-fusion-and-imputation)
 3. [Model choices and results](#3-model-choices-and-results)
 4. [Issues and fixes](#4-issues-and-fixes)
-5. Agent performance (to be written)
+5. [Agent performance](#5-agent-performance)
 
 ---
 
@@ -558,3 +558,226 @@ and the dashboard with the machine-learning packages **blocked**, so this cannot
    (#21).
 5. **A fallback must be tested in real use.** The template fallback worked from the first day, but it
    took a real failure to find that the system did not go back to the LLM (#24).
+
+---
+
+## 5. Agent performance
+
+Period: the Forecast Agent since **12 Dec 2026**, the Alert Agent since **16 Dec**, the Weather
+Report Agent since **19 Dec**, the Drift Agent since **21 Dec**, up to **1 Jan 2027**. All numbers
+come from the logs in the feature store (Forecast Ledger, alerts, weather reports, agent call log,
+failure log, drift log) and can be re-computed with the **Report numbers** workflow.
+
+### 5.1 How the agents ran
+
+The four agents are nodes in one LangGraph graph, run every hour after the feature pipeline:
+`load_state → forecast → alert → [report] → [drift] → save_state`. The report and drift nodes only
+run when they are due. The shared state (last alerts, last report, last drift check, last retrain)
+is saved in the Forecast Ledger at the end of each run and loaded at the start of the next one.
+If one node fails, the error is recorded in the state and the graph goes on.
+
+| | |
+|---|---|
+| Agents workflow runs (12 Dec - 1 Jan) | 568: **559 succeeded** (98.4%), 2 failed, 3 cancelled, 4 skipped |
+| Forecast Agent runs | 490, each with forecasts for all 10 model outputs (4,900 forecasts) |
+| Runs forecasting from old features (stale) | 0 |
+| Alert records written | 354 (12 of them new or upgraded alerts) |
+| Weather reports | 21 |
+| Drift checks | 13 (one a day) |
+
+The 2 failures and 3 cancelled runs are the Hopsworks problems in section 4 (#25 and #26).
+
+### 5.2 Forecast Agent: live accuracy
+
+Each hourly run saves its 24-hour-ahead forecasts in the Forecast Ledger. Once the target hour has
+passed, the forecast can be compared with what was observed, next to the naive forecast for the
+**same hours**:
+
+| Metric | Forecasts checked | RMSE | MAE | Bias | Naive RMSE | Better than naive |
+|---|---|---|---|---|---|---|
+| AQI | 466 | 20.606 | 15.894 | -5.282 | 24.763 | 16.8% |
+| Temperature (°C) | 466 | 1.736 | 1.395 | -0.125 | 1.978 | 12.2% |
+| Rain amount (mm/h) | 466 | 0.36 | 0.16 | +0.024 | 0.481 | 25.2% |
+| Chance of rain (Brier) | 466 | 0.272 | 0.146 | +0.004 | 0.321 | 15.2% |
+| Humidity (%) | 466 | 14.47 | 10.162 | -1.216 | 17.557 | 17.6% |
+| UV index | 466 | 0.277 | 0.109 | +0.071 | 0.294 | 5.9% |
+| Wind speed (m/s) | 466 | 0.841 | 0.698 | -0.042 | 1.049 | 19.9% |
+| Wind direction (sin) | 466 | 0.582 | 0.454 | -0.103 | 0.738 | 21.1% |
+| Wind direction (cos) | 466 | 0.593 | 0.454 | +0.174 | 0.713 | 16.9% |
+
+**What this shows.** Live, the models beat naive on every metric, by 6% (UV) to 25% (rain amount),
+which is in line with the validation results in section 3. The errors are larger than in
+validation for most metrics, because late December is colder, more humid and more polluted than
+most of the validation window. The AQI forecasts are on average **5 points too low** (bias −5.3):
+the model in use was trained on 27 Nov and has not been replaced since (section 3.7). That low
+bias matters for the alerts (5.3).
+
+### 5.3 Alert Agent: alert quality
+
+**Method.** For each hourly run, the Alert Agent's fixed rules were applied twice: once to the
+24 hours of forecasts that the agent saw, and once to what was then **observed** in those same 24
+hours. If both find a hazard, it is a hit; if only the forecast does, a false alarm; if only the
+observation does, a miss. 398 runs had all 24 hours observed.
+
+| Hazard | Runs with a real hazard | Alert raised and hazard happened | False alarms | Missed | Precision | Recall |
+|---|---|---|---|---|---|---|
+| Air quality (AQI ≥ 101) | 398 | 398 | 0 | 0 | 100% | 100% |
+| Rain likely (chance ≥ 70%) | 62 | 0 | 0 | 62 | - | 0% |
+| Moderate or heavy rain (≥ 2.5 mm/h) | 24 | 0 | 0 | 24 | - | 0% |
+| Cold (≤ 4 °C) | 23 | 0 | 0 | 23 | - | 0% |
+| Very dry air (< 20%) | 13 | 0 | 0 | 13 | - | 0% |
+
+**AQI: every unhealthy day was alerted, with no false alarms.** This is easy in Islamabad's winter,
+when AQI is above 100 almost all the time. The harder question is the **level**:
+
+| Alert level forecast → level that happened | Runs |
+|---|---|
+| advisory → advisory | 88 |
+| warning → warning | 186 |
+| advisory → warning (too low) | 86 |
+| warning → advisory (too high) | 38 |
+
+The level was right in **274 of 398 runs
+(69%)**. When it was wrong, it
+was more often **too low** (86 runs) than too high
+(38), which matches the forecasts' low bias. For air quality, a
+warning that comes too low is the worse mistake, because sensitive groups get the milder advice.
+
+**Rain, cold and dry air: the hazards were missed.** These did happen (rain in
+62 of the checked
+windows, cold nights in 23),
+but no alert was raised for them. The reason is the models, not the rules: Ridge and Random Forest
+forecast close to the **average** outcome, so the forecast rarely reaches a rare extreme. The
+chance of rain never reached the 70% rule, and the coldest forecast hour stayed above 4 °C on
+nights that did fall below it.
+
+**Rules that never triggered:** muggy heat, heat, high UV and strong wind. These are summer
+hazards (heat, high UV, muggy heat) or rare ones (strong wind), so nothing could be checked for them
+in this period.
+
+**What would improve it.** (1) Forecast the chance of each hazard directly (for example a model for
+"minimum temperature ≤ 4 °C tomorrow") instead of applying the rule to an average forecast.
+(2) Set the rain rule on a calibrated probability (a 40% chance is already a useful warning in a
+dry winter). (3) Correct the AQI bias with the newest data, so fewer warnings come too low.
+
+### 5.4 Alert and report texts
+
+The rules decide **whether** there is a hazard and **how severe** it is; the LLM only writes the
+words for the three audiences (general public, sensitive groups, outdoor workers). Each answer is
+checked before use: valid JSON, one message per hazard and audience, the exact worst value
+included. If the LLM fails or the answer fails the check, a built-in template writes the text.
+
+| | |
+|---|---|
+| Alert runs whose text came from the LLM | **353 of 354** |
+| ...from the template fallback | 1 (16 Dec, the API key problem #23) |
+| Alert runs that reused the previous text (same hazards) | 336 |
+| Weather reports written by the LLM | **21 of 21** |
+
+Reusing the text when the hazards do not change means a new LLM call only when something changes,
+which kept the number of calls low (75 in 17 days) and well inside the free quota.
+
+### 5.5 LLM calls and failures
+
+Every call is logged with its prompt, response, latency and status (`agent_call_log`); every
+failed call is also written to `agent_failure_log`.
+
+| | |
+|---|---|
+| LLM calls (16 Dec - 1 Jan) | 75 |
+| Answered | 38 |
+| **Failed** | **37 (49%)**, all 37 in the failure log |
+| Time to answer (answered calls) | median 2.7 s, 95th percentile 33 s |
+
+Failed calls by model and reason:
+
+| Model | Calls | Answered | Failed |
+|---|---|---|---|
+| `gemini-flash-latest` | 40 | 6 | 34 |
+| `gemini-3.5-flash-lite` | 32 | 31 | 1 |
+| `gemini-3.1-flash-lite` | 1 | 1 | 0 |
+| `gemini-2.5-flash` | 2 | 0 | 2 |
+
+| Reason | Calls |
+|---|---|
+| No answer within 40 s (time-out) | 25 |
+| HTTP 503 "busy", still busy after one retry | 9 |
+| Other request errors | 2 |
+| HTTP 404 (model retired by the provider) | 1 |
+
+**What this shows.** Almost half of the calls failed, but the users almost never saw it: each
+failure was followed by the next model in the list, and 353 of 354 alert texts and all 21 reports
+were still written by the LLM. Nearly all failures came from **one model**
+(`gemini-flash-latest`: 34 of 40 calls failed), while `gemini-3.5-flash-lite` answered 31 of 32.
+On 1 Jan the model order was changed to follow this log (#30), so the reliable model is tried first.
+The fallback chain did its job; the log made it possible to see that the first link was the weak one.
+
+### 5.6 Drift Agent: drift detection
+
+**What was detected.** The Drift Agent ran its check every day from 21 Dec (13 checks):
+
+| Drift type | Input or metric | Days with drift |
+|---|---|---|
+| Data | AQI | 13 |
+| Data | Humidity | 13 |
+| Data | Wind speed | 12 |
+| Data | Temperature | 9 |
+| Data | PM10 / PM2.5 / UV | 6 / 3 / 5 |
+| Model | Wind direction (cos) | 6 |
+| Model | Humidity | 4 |
+| Model | AQI | 3 |
+| Model | Chance of rain | 1 |
+
+**Actions.** Every check with drift alerted the team: the agent opened GitHub issue #1
+"Drift detected" on 21 Dec and added a comment with the scores on each of the next 12 days with
+drift. It asked for an extra training run **8 times** (at most once in 24 hours). All 8 runs
+succeeded, and **2 of them produced a better model**, which replaced the one in use: humidity on
+22 Dec and rain amount on 30 Dec. In the other 6, no new model was 0.5% better, so the model in use
+stayed. So retraining on drift worked as designed: it gave a new model a chance, and the registry
+rule only let it in when it was really better.
+
+**Data drift: most alarms were false alarms.** AQI and humidity showed data drift on every single
+day. But the live AQI was not unusual: the mean of the last 7 days was 141.68,
+against 141.44 in the same weeks of earlier years. To test the check itself,
+it was run on all 104 weeks of the two years before, where nothing was wrong:
+
+| Input | Median PSI in a normal week | Normal weeks over 0.25 | Learned threshold (99th percentile) |
+|---|---|---|---|
+| AQI | 1.915 | 99% | 6.785 |
+| PM2.5 | 0.372 | 66% | 3.221 |
+| PM10 | 0.864 | 81% | 3.543 |
+| Temperature | 0.801 | 79% | 2.925 |
+| Rain | 0.0 | 7% | 0.786 |
+| Humidity | 0.698 | 72% | 4.899 |
+| UV index | 0.018 | 0% | 0.25 |
+| Wind speed | 0.226 | 46% | 1.543 |
+
+With the usual PSI threshold of 0.25, the check would have fired in **99% of normal weeks for AQI**
+and 66-81% for PM, temperature and humidity. The 0.25 rule of thumb was made for large samples of
+independent records (it comes from credit scoring). One week of hourly weather is neither: hours
+follow each other, and a single week covers a much narrower range than six weeks from three earlier
+years, so the score is high even when nothing has changed. Open-Meteo's US AQI is also based on
+24-hour averages of PM, which makes it even smoother from hour to hour.
+
+**Fix (#29).** Each input now has its own threshold, learned from the history: the level that 99%
+of normal weeks stay under, never below 0.25. The check now fires only for a week that is more
+unusual than anything in the last two years. The trade-off: a real but **small** change in the
+inputs is no longer reported. That is acceptable here because **model drift**, which measures the
+forecast error directly, is still checked every day with its own threshold (1.5 × the usual error),
+and that is the signal that matters for the forecasts.
+
+**Model drift: occasional.** The forecast error was more than 1.5 times the validation error on
+a few days for wind direction (6 days), humidity (4), AQI (3) and the chance of rain (1). Most of
+these were short spells, for example a humid, rainy week. On 1 Jan, wind direction (1.55) and the
+chance of rain (1.68) were just above 1.5 again, so retraining was requested that day. After the
+request on 22 Dec, a better humidity model was found and put in use.
+
+### 5.7 Summary
+
+| Agent | Works as designed? | Main finding |
+|---|---|---|
+| Forecast | yes | beats naive live on every metric (6-25%); AQI forecasts 5 points too low on average |
+| Alert | yes | every unhealthy-air day alerted with no false alarms; level right 69%; rare hazards (rain, cold) missed because the models forecast averages |
+| Weather Report | yes | 21 of 21 reports written by the LLM |
+| Drift | yes, after a fix | the alarm and retraining chain worked end to end (issue, 8 retrains, 2 better models), but the fixed 0.25 data-drift threshold gave false alarms; now learned from history |
+| LLM calls | yes | 49% of calls failed, but the fallback chain kept LLM text at 99.7% of alerts; model order now follows the log |

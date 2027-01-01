@@ -1,20 +1,20 @@
 {
   "city": "islamabad",
   "coverage": {
-    "rows_total": 35045,
+    "rows_total": 35077,
     "first_hour": "2023-01-01 00:00:00+00:00",
-    "last_hour": "2026-12-31 04:00:00+00:00",
+    "last_hour": "2027-01-01 12:00:00+00:00",
     "rows_backfilled": 34212,
-    "rows_live": 833,
+    "rows_live": 865,
     "live_first_hour": "2026-11-15 08:00:00+00:00",
-    "live_last_hour": "2026-12-31 04:00:00+00:00",
-    "live_hours_expected": 1101,
+    "live_last_hour": "2027-01-01 12:00:00+00:00",
+    "live_hours_expected": 1133,
     "live_hours_missing": 268,
-    "live_hours_missing_pct": 24.34,
+    "live_hours_missing_pct": 23.65,
     "source_ok_pct": {
-      "OpenWeather": 99.76,
+      "OpenWeather": 99.77,
       "AQICN": 100.0,
-      "Open-Meteo": 97.24
+      "Open-Meteo": 97.34
     },
     "live_hours_missing_by_day": {
       "2026-11-15": 12,
@@ -37,46 +37,46 @@
   },
   "agreement_live_hours": {
     "temperature (degC)": {
-      "hours": 806,
-      "mean_ow_temp_c": 12.74,
+      "hours": 838,
+      "mean_ow_temp_c": 12.76,
       "mean_om_temp_c": 11.59,
-      "mean_abs_diff": 1.42,
-      "correlation": 0.933
+      "mean_abs_diff": 1.43,
+      "correlation": 0.934
     },
     "humidity (%)": {
-      "hours": 806,
-      "mean_ow_humidity_pct": 69.19,
-      "mean_om_humidity_pct": 69.74,
-      "mean_abs_diff": 9.68,
-      "correlation": 0.616
+      "hours": 838,
+      "mean_ow_humidity_pct": 68.66,
+      "mean_om_humidity_pct": 69.16,
+      "mean_abs_diff": 9.57,
+      "correlation": 0.633
     },
     "wind speed (m/s)": {
-      "hours": 806,
+      "hours": 838,
       "mean_ow_wind_speed_ms": 1.5,
-      "mean_om_wind_speed_ms": 1.47,
+      "mean_om_wind_speed_ms": 1.49,
       "mean_abs_diff": 0.84,
-      "correlation": 0.08
+      "correlation": 0.083
     },
     "rain (mm/h)": {
-      "hours": 806,
-      "mean_ow_rain_1h_mm": 0.06,
+      "hours": 838,
+      "mean_ow_rain_1h_mm": 0.05,
       "mean_om_precip_mm": 0.02,
       "mean_abs_diff": 0.06,
-      "correlation": 0.283
+      "correlation": 0.284
     },
     "AQI (AQICN vs Open-Meteo US AQI)": {
-      "hours": 812,
-      "mean_aq_aqi": 111.24,
-      "mean_om_us_aqi": 141.6,
-      "mean_abs_diff": 77.55,
-      "correlation": 0.16
+      "hours": 844,
+      "mean_aq_aqi": 115.51,
+      "mean_om_us_aqi": 141.89,
+      "mean_abs_diff": 77.44,
+      "correlation": 0.171
     },
     "PM2.5 (OpenWeather vs Open-Meteo)": {
-      "hours": 811,
-      "mean_ow_pm2_5": 124.64,
-      "mean_om_pm2_5": 57.35,
-      "mean_abs_diff": 73.19,
-      "correlation": 0.42
+      "hours": 843,
+      "mean_ow_pm2_5": 123.38,
+      "mean_om_pm2_5": 57.29,
+      "mean_abs_diff": 72.58,
+      "correlation": 0.399
     }
   },
   "fallback_use_live_hours": {
@@ -102,7 +102,7 @@
     }
   },
   "imputation": {
-    "grid_hours": 35045,
+    "grid_hours": 35077,
     "hours_missing_from_table": 0,
     "max_gap_filled_h": 6,
     "per_metric": {
@@ -157,7 +157,7 @@
         "left_empty_long_gap": 0
       }
     },
-    "complete_hours": 35045,
+    "complete_hours": 35077,
     "complete_hours_pct": 100.0
   },
   "models": {
@@ -589,15 +589,15 @@
       ]
     },
     "rain": {
-      "versions": 2,
+      "versions": 3,
       "in_use": {
-        "version": 2,
-        "family": "random_forest",
-        "created": "2026-11-30 10:03:42+00:00",
-        "val_rmse": 0.3127,
-        "val_mae": 0.1968,
-        "val_r2": 0.2099,
-        "naive_rmse": 0.4313
+        "version": 3,
+        "family": "ridge",
+        "created": "2026-12-31 08:06:56+00:00",
+        "val_rmse": 0.2602,
+        "val_mae": 0.1249,
+        "val_r2": 0.0893,
+        "naive_rmse": 0.3545
       },
       "history": [
         {
@@ -617,8 +617,815 @@
           "val_mae": 0.1968,
           "val_r2": 0.2099,
           "naive_rmse": 0.4313
+        },
+        {
+          "version": 3,
+          "family": "ridge",
+          "created": "2026-12-31 08:06:56+00:00",
+          "val_rmse": 0.2602,
+          "val_mae": 0.1249,
+          "val_r2": 0.0893,
+          "naive_rmse": 0.3545
         }
       ]
+    }
+  },
+  "agents": {
+    "forecast_agent": {
+      "runs": 490,
+      "first_run": "2026-12-12 01:32:56+00:00",
+      "last_run": "2027-01-01 11:31:16+00:00",
+      "forecasts": 4900,
+      "stale_runs": 0,
+      "live_accuracy": {
+        "aqi": {
+          "forecasts": 466,
+          "rmse": 20.606,
+          "mae": 15.894,
+          "bias": -5.282,
+          "naive_rmse": 24.763,
+          "skill_pct": 16.8
+        },
+        "humidity_pct": {
+          "forecasts": 466,
+          "rmse": 14.47,
+          "mae": 10.162,
+          "bias": -1.216,
+          "naive_rmse": 17.557,
+          "skill_pct": 17.6
+        },
+        "precip_mm": {
+          "forecasts": 466,
+          "rmse": 0.36,
+          "mae": 0.16,
+          "bias": 0.024,
+          "naive_rmse": 0.481,
+          "skill_pct": 25.2
+        },
+        "rain": {
+          "forecasts": 466,
+          "rmse": 0.272,
+          "mae": 0.146,
+          "bias": 0.004,
+          "naive_rmse": 0.321,
+          "skill_pct": 15.2
+        },
+        "temp_c": {
+          "forecasts": 466,
+          "rmse": 1.736,
+          "mae": 1.395,
+          "bias": -0.125,
+          "naive_rmse": 1.978,
+          "skill_pct": 12.2
+        },
+        "uv_index": {
+          "forecasts": 466,
+          "rmse": 0.277,
+          "mae": 0.109,
+          "bias": 0.071,
+          "naive_rmse": 0.294,
+          "skill_pct": 5.9
+        },
+        "wind_cos": {
+          "forecasts": 466,
+          "rmse": 0.593,
+          "mae": 0.454,
+          "bias": 0.174,
+          "naive_rmse": 0.713,
+          "skill_pct": 16.9
+        },
+        "wind_sin": {
+          "forecasts": 466,
+          "rmse": 0.582,
+          "mae": 0.454,
+          "bias": -0.103,
+          "naive_rmse": 0.738,
+          "skill_pct": 21.1
+        },
+        "wind_speed_ms": {
+          "forecasts": 466,
+          "rmse": 0.841,
+          "mae": 0.698,
+          "bias": -0.042,
+          "naive_rmse": 1.049,
+          "skill_pct": 19.9
+        }
+      }
+    },
+    "alert_quality": {
+      "runs_checked": 398,
+      "rule_groups": {
+        "aqi max": {
+          "hit": 398,
+          "false_alarm": 0,
+          "miss": 0,
+          "quiet": 0,
+          "same_level": 274,
+          "precision_pct": 100.0,
+          "recall_pct": 100.0
+        },
+        "humidity_pct min": {
+          "hit": 0,
+          "false_alarm": 0,
+          "miss": 13,
+          "quiet": 385,
+          "same_level": 0,
+          "precision_pct": null,
+          "recall_pct": 0.0
+        },
+        "precip_mm max": {
+          "hit": 0,
+          "false_alarm": 0,
+          "miss": 24,
+          "quiet": 374,
+          "same_level": 0,
+          "precision_pct": null,
+          "recall_pct": 0.0
+        },
+        "rain max": {
+          "hit": 0,
+          "false_alarm": 0,
+          "miss": 62,
+          "quiet": 336,
+          "same_level": 0,
+          "precision_pct": null,
+          "recall_pct": 0.0
+        },
+        "temp_c min": {
+          "hit": 0,
+          "false_alarm": 0,
+          "miss": 23,
+          "quiet": 375,
+          "same_level": 0,
+          "precision_pct": null,
+          "recall_pct": 0.0
+        }
+      },
+      "aqi_level_forecast_vs_observed": {
+        "advisory -> advisory": 88,
+        "advisory -> warning": 86,
+        "warning -> advisory": 38,
+        "warning -> warning": 186
+      },
+      "rule_groups_never_triggered": [
+        "humidity_pct muggy",
+        "temp_c max",
+        "uv_index max",
+        "wind_speed_ms max"
+      ]
+    },
+    "alerts_issued": {
+      "alert_rows": 354,
+      "runs_with_alert_text": 354,
+      "first": "2026-12-16 04:42:39+00:00",
+      "new_or_upgraded_alerts": 12,
+      "by_hazard_and_level": [
+        {
+          "hazard": "Unhealthy air",
+          "level": "warning",
+          "rows": 224
+        },
+        {
+          "hazard": "Unhealthy for sensitive groups",
+          "level": "advisory",
+          "rows": 130
+        }
+      ],
+      "text_written_by_runs": {
+        "llm": 353,
+        "template": 1
+      },
+      "runs_reusing_text": 336
+    },
+    "weather_reports": {
+      "reports": 21,
+      "first": "2026-12-19 01:28:59+00:00",
+      "written_by": {
+        "llm": 21
+      }
+    },
+    "llm_calls": {
+      "calls": 75,
+      "ok": 38,
+      "failed": 37,
+      "failed_pct": 49.33,
+      "first": "2026-12-16 04:14:15.777579+00:00",
+      "by_agent": {
+        "alert": {
+          "calls": 36,
+          "ok": 17,
+          "failed": 19
+        },
+        "report": {
+          "calls": 39,
+          "ok": 21,
+          "failed": 18
+        }
+      },
+      "by_model": {
+        "gemini-2.5-flash": {
+          "calls": 2,
+          "ok": 0,
+          "failed": 2
+        },
+        "gemini-3.1-flash-lite": {
+          "calls": 1,
+          "ok": 1,
+          "failed": 0
+        },
+        "gemini-3.5-flash-lite": {
+          "calls": 32,
+          "ok": 31,
+          "failed": 1
+        },
+        "gemini-flash-latest": {
+          "calls": 40,
+          "ok": 6,
+          "failed": 34
+        }
+      },
+      "failure_reasons": {
+        "timeout: no answer within 40 s": 25,
+        "http_error: HTTP 503": 9,
+        "error: ": 2,
+        "http_error: HTTP 404": 1
+      },
+      "latency_ms_ok": {
+        "median": 2685.0,
+        "p95": 33056.0,
+        "max": 35944.0
+      },
+      "failure_log_rows": 37,
+      "by_day": {
+        "2026-12-16": {
+          "calls": 7,
+          "failed": 5,
+          "failed_by_model": {
+            "gemini-flash-latest": 3,
+            "gemini-2.5-flash": 2
+          }
+        },
+        "2026-12-17": {
+          "calls": 1,
+          "failed": 0,
+          "failed_by_model": {}
+        },
+        "2026-12-18": {
+          "calls": 4,
+          "failed": 2,
+          "failed_by_model": {
+            "gemini-flash-latest": 2
+          }
+        },
+        "2026-12-19": {
+          "calls": 2,
+          "failed": 1,
+          "failed_by_model": {
+            "gemini-flash-latest": 1
+          }
+        },
+        "2026-12-20": {
+          "calls": 10,
+          "failed": 5,
+          "failed_by_model": {
+            "gemini-flash-latest": 5
+          }
+        },
+        "2026-12-21": {
+          "calls": 8,
+          "failed": 4,
+          "failed_by_model": {
+            "gemini-flash-latest": 4
+          }
+        },
+        "2026-12-22": {
+          "calls": 4,
+          "failed": 1,
+          "failed_by_model": {
+            "gemini-flash-latest": 1
+          }
+        },
+        "2026-12-23": {
+          "calls": 5,
+          "failed": 2,
+          "failed_by_model": {
+            "gemini-flash-latest": 2
+          }
+        },
+        "2026-12-24": {
+          "calls": 2,
+          "failed": 1,
+          "failed_by_model": {
+            "gemini-flash-latest": 1
+          }
+        },
+        "2026-12-25": {
+          "calls": 2,
+          "failed": 1,
+          "failed_by_model": {
+            "gemini-flash-latest": 1
+          }
+        },
+        "2026-12-26": {
+          "calls": 4,
+          "failed": 2,
+          "failed_by_model": {
+            "gemini-flash-latest": 2
+          }
+        },
+        "2026-12-27": {
+          "calls": 5,
+          "failed": 3,
+          "failed_by_model": {
+            "gemini-flash-latest": 2,
+            "gemini-3.5-flash-lite": 1
+          }
+        },
+        "2026-12-28": {
+          "calls": 2,
+          "failed": 1,
+          "failed_by_model": {
+            "gemini-flash-latest": 1
+          }
+        },
+        "2026-12-29": {
+          "calls": 8,
+          "failed": 4,
+          "failed_by_model": {
+            "gemini-flash-latest": 4
+          }
+        },
+        "2026-12-30": {
+          "calls": 4,
+          "failed": 2,
+          "failed_by_model": {
+            "gemini-flash-latest": 2
+          }
+        },
+        "2026-12-31": {
+          "calls": 6,
+          "failed": 3,
+          "failed_by_model": {
+            "gemini-flash-latest": 3
+          }
+        },
+        "2027-01-01": {
+          "calls": 1,
+          "failed": 0,
+          "failed_by_model": {}
+        }
+      }
+    },
+    "drift": {
+      "checks": 13,
+      "first": "2026-12-21 02:34:52+00:00",
+      "rows": 221,
+      "events": 75,
+      "checks_with_drift": 13,
+      "retraining_requested": 8,
+      "events_by_metric": [
+        {
+          "drift_type": "data",
+          "metric": "aqi",
+          "days": 13
+        },
+        {
+          "drift_type": "data",
+          "metric": "humidity_pct",
+          "days": 13
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm10",
+          "days": 6
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm2_5",
+          "days": 3
+        },
+        {
+          "drift_type": "data",
+          "metric": "temp_c",
+          "days": 9
+        },
+        {
+          "drift_type": "data",
+          "metric": "uv_index",
+          "days": 5
+        },
+        {
+          "drift_type": "data",
+          "metric": "wind_speed_ms",
+          "days": 12
+        },
+        {
+          "drift_type": "model",
+          "metric": "aqi",
+          "days": 3
+        },
+        {
+          "drift_type": "model",
+          "metric": "humidity_pct",
+          "days": 4
+        },
+        {
+          "drift_type": "model",
+          "metric": "rain",
+          "days": 1
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_cos",
+          "days": 6
+        }
+      ],
+      "score_range_by_metric": [
+        {
+          "drift_type": "data",
+          "metric": "aqi",
+          "min": 0.974,
+          "median": 1.147,
+          "max": 2.269
+        },
+        {
+          "drift_type": "data",
+          "metric": "humidity_pct",
+          "min": 0.33,
+          "median": 0.962,
+          "max": 1.87
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm10",
+          "min": 0.118,
+          "median": 0.202,
+          "max": 0.487
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm2_5",
+          "min": 0.055,
+          "median": 0.187,
+          "max": 0.323
+        },
+        {
+          "drift_type": "data",
+          "metric": "precip_mm",
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        {
+          "drift_type": "data",
+          "metric": "temp_c",
+          "min": 0.086,
+          "median": 0.286,
+          "max": 1.571
+        },
+        {
+          "drift_type": "data",
+          "metric": "uv_index",
+          "min": 0.008,
+          "median": 0.13,
+          "max": 0.749
+        },
+        {
+          "drift_type": "data",
+          "metric": "wind_speed_ms",
+          "min": 0.249,
+          "median": 0.476,
+          "max": 1.015
+        },
+        {
+          "drift_type": "model",
+          "metric": "aqi",
+          "min": 0.986,
+          "median": 1.325,
+          "max": 1.737
+        },
+        {
+          "drift_type": "model",
+          "metric": "humidity_pct",
+          "min": 0.677,
+          "median": 0.99,
+          "max": 2.089
+        },
+        {
+          "drift_type": "model",
+          "metric": "precip_mm",
+          "min": 0.189,
+          "median": 0.572,
+          "max": 1.336
+        },
+        {
+          "drift_type": "model",
+          "metric": "rain",
+          "min": 0.254,
+          "median": 1.048,
+          "max": 1.677
+        },
+        {
+          "drift_type": "model",
+          "metric": "temp_c",
+          "min": 1.099,
+          "median": 1.285,
+          "max": 1.498
+        },
+        {
+          "drift_type": "model",
+          "metric": "uv_index",
+          "min": 0.884,
+          "median": 0.939,
+          "max": 1.083
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_cos",
+          "min": 1.253,
+          "median": 1.437,
+          "max": 1.635
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_sin",
+          "min": 0.827,
+          "median": 1.054,
+          "max": 1.12
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_speed_ms",
+          "min": 1.041,
+          "median": 1.082,
+          "max": 1.163
+        }
+      ],
+      "latest_check": "2027-01-01 02:35:23+00:00",
+      "latest": [
+        {
+          "drift_type": "data",
+          "metric": "aqi",
+          "score": 1.129,
+          "threshold": 0.25,
+          "drifted": 1,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm2_5",
+          "score": 0.055,
+          "threshold": 0.25,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "pm10",
+          "score": 0.163,
+          "threshold": 0.25,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "temp_c",
+          "score": 0.241,
+          "threshold": 0.25,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "precip_mm",
+          "score": 0.0,
+          "threshold": 0.25,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "humidity_pct",
+          "score": 0.412,
+          "threshold": 0.25,
+          "drifted": 1,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "uv_index",
+          "score": 0.13,
+          "threshold": 0.25,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "data",
+          "metric": "wind_speed_ms",
+          "score": 1.015,
+          "threshold": 0.25,
+          "drifted": 1,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "aqi",
+          "score": 1.375,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "temp_c",
+          "score": 1.498,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "precip_mm",
+          "score": 1.334,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "humidity_pct",
+          "score": 1.071,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "uv_index",
+          "score": 0.934,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_speed_ms",
+          "score": 1.132,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_sin",
+          "score": 1.092,
+          "threshold": 1.5,
+          "drifted": 0,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "wind_cos",
+          "score": 1.548,
+          "threshold": 1.5,
+          "drifted": 1,
+          "samples": 168
+        },
+        {
+          "drift_type": "model",
+          "metric": "rain",
+          "score": 1.677,
+          "threshold": 1.5,
+          "drifted": 1,
+          "samples": 168
+        }
+      ]
+    },
+    "psi_in_normal_weeks": {
+      "weeks": 104,
+      "fixed_threshold": 0.25,
+      "aqi": {
+        "median": 1.915,
+        "p95": 5.778,
+        "p99": 6.785,
+        "weeks_over_fixed_threshold_pct": 99.0,
+        "calibrated_threshold": 6.785
+      },
+      "pm2_5": {
+        "median": 0.372,
+        "p95": 2.619,
+        "p99": 3.221,
+        "weeks_over_fixed_threshold_pct": 66.3,
+        "calibrated_threshold": 3.221
+      },
+      "pm10": {
+        "median": 0.864,
+        "p95": 2.717,
+        "p99": 3.543,
+        "weeks_over_fixed_threshold_pct": 80.8,
+        "calibrated_threshold": 3.543
+      },
+      "temp_c": {
+        "median": 0.801,
+        "p95": 1.824,
+        "p99": 2.925,
+        "weeks_over_fixed_threshold_pct": 78.8,
+        "calibrated_threshold": 2.925
+      },
+      "precip_mm": {
+        "median": 0.0,
+        "p95": 0.305,
+        "p99": 0.786,
+        "weeks_over_fixed_threshold_pct": 6.7,
+        "calibrated_threshold": 0.786
+      },
+      "humidity_pct": {
+        "median": 0.698,
+        "p95": 2.994,
+        "p99": 4.899,
+        "weeks_over_fixed_threshold_pct": 72.1,
+        "calibrated_threshold": 4.899
+      },
+      "uv_index": {
+        "median": 0.018,
+        "p95": 0.086,
+        "p99": 0.16,
+        "weeks_over_fixed_threshold_pct": 0.0,
+        "calibrated_threshold": 0.25
+      },
+      "wind_speed_ms": {
+        "median": 0.226,
+        "p95": 1.005,
+        "p99": 1.543,
+        "weeks_over_fixed_threshold_pct": 46.2,
+        "calibrated_threshold": 1.543
+      }
+    },
+    "drift_shift_now": {
+      "live_from": "2026-12-25 12:00:00+00:00",
+      "reference_hours": 3480,
+      "aqi": {
+        "live_mean": 141.68,
+        "reference_mean": 141.44,
+        "live_p90": 158.6,
+        "reference_p90": 165.0,
+        "psi": 1.192
+      },
+      "pm2_5": {
+        "live_mean": 54.51,
+        "reference_mean": 57.43,
+        "live_p90": 96.32,
+        "reference_p90": 100.42,
+        "psi": 0.056
+      },
+      "pm10": {
+        "live_mean": 57.26,
+        "reference_mean": 69.6,
+        "live_p90": 101.21,
+        "reference_p90": 120.6,
+        "psi": 0.188
+      },
+      "temp_c": {
+        "live_mean": 11.1,
+        "reference_mean": 11.3,
+        "live_p90": 15.46,
+        "reference_p90": 17.01,
+        "psi": 0.23
+      },
+      "precip_mm": {
+        "live_mean": 0.21,
+        "reference_mean": 0.03,
+        "live_p90": 0.87,
+        "reference_p90": 0.0,
+        "psi": 0.0
+      },
+      "humidity_pct": {
+        "live_mean": 70.62,
+        "reference_mean": 62.28,
+        "live_p90": 89.3,
+        "reference_p90": 83.0,
+        "psi": 0.456
+      },
+      "uv_index": {
+        "live_mean": 0.39,
+        "reference_mean": 0.49,
+        "live_p90": 1.57,
+        "reference_p90": 2.05,
+        "psi": 0.063
+      },
+      "wind_speed_ms": {
+        "live_mean": 1.51,
+        "reference_mean": 1.56,
+        "live_p90": 2.61,
+        "reference_p90": 2.73,
+        "psi": 1.056
+      },
+      "aqi_mean_same_season_by_year": {
+        "2023": 126.02,
+        "2024": 148.37,
+        "2025": 144.22,
+        "2026": 154.37
+      }
     }
   }
 }
