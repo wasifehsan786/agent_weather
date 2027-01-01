@@ -1,0 +1,47 @@
+name: Keep dashboard awake
+
+on:
+  workflow_run:
+    workflows: ["Agents"]
+    types: [completed]
+  schedule:
+    - cron: "41 */6 * * *"   # backup, in case the chain above does not run
+  workflow_dispatch:
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: false
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Visit only every 4 hours (the Agents run comes every hour)
+        id: due
+        run: |
+          hour=$(date -u +%H)
+          if [ "${{ github.event_name }}" != "workflow_run" ] || [ $((10#$hour % 4)) -eq 0 ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not due this hour ($hour UTC)."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.due.outputs.go == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.due.outputs.go == 'true'
+        with:
+          python-version: "3.11"
+      - name: Open the dashboard
+        if: steps.due.outputs.go == 'true'
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          python dashboard/keep_awake.py
+      - name: Save a screenshot if it did not load
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keep-awake-screenshot
+          path: keep_awake.png
+          if-no-files-found: ignore

@@ -13,7 +13,7 @@ import logging
 
 import pandas as pd
 
-from .llm import CallLog, generate_json
+from .llm import CallLog, field_name_in, generate_json
 
 log = logging.getLogger("agentweather.alerts")
 
@@ -185,7 +185,7 @@ def _prompt(hazards: list[dict], city: str) -> str:
         "disease), outdoor_workers. Plain, calm, practical English with one clear action.\n"
         "Rules: use the worst_value, unit and time_local exactly as given; do not invent "
         "numbers; do not change or soften the level; each message must contain the "
-        "worst_value.\n"
+        "worst_value. Write in plain words; never copy names like worst_value or time_local.\n"
         'Answer only JSON: {"alerts": [{"id": 0, "general_public": "...", '
         '"sensitive_groups": "...", "outdoor_workers": "..."}, ...]}\n\n'
         f"Hazards: {json.dumps(facts, ensure_ascii=False)}"
@@ -208,6 +208,9 @@ def _validator(hazards: list[dict]):
                     return f"alert {i} {a}: missing or wrong length"
                 if value not in text:
                     return f"alert {i} {a}: does not contain the value {value}"
+                name = field_name_in(text)
+                if name:
+                    return f"alert {i} {a}: contains the field name '{name}'"
         return None
     return check
 

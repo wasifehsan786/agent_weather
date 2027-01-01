@@ -8,6 +8,7 @@ what "valid" means and always has a fallback, so a failed call never stops an ag
 The API key is sent in a header, never in the URL, so it cannot leak into logs.
 """
 import json
+import re
 import logging
 import os
 import time
@@ -44,6 +45,16 @@ class CallLog:
     def failures(self) -> pd.DataFrame:
         df = self.frame()
         return df[df["status"] != "ok"] if len(df) else df
+
+
+_FIELD_NAME = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+
+
+def field_name_in(text: str) -> str | None:
+    """A data field name (like aqi_max or worst_value) copied into public text, if any.
+    Readers should see plain words, never the names used inside the system."""
+    m = _FIELD_NAME.search(text or "")
+    return m.group(0) if m else None
 
 
 def _models() -> list[str]:

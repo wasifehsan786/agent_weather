@@ -13,7 +13,7 @@ import math
 
 import pandas as pd
 
-from .llm import CallLog, generate_json
+from .llm import CallLog, field_name_in, generate_json
 
 log = logging.getLogger("agentweather.report")
 
@@ -147,7 +147,9 @@ def _prompt(f: dict, reason: str) -> str:
     return (
         f"Write a short news-style weather report for {f['city']}, Pakistan ({why}).\n"
         "Use ONLY the facts below; do not invent numbers, places or causes. Keep the numbers "
-        "exactly as written. Open with the most important point (alerts first, if any). "
+        "exactly as written. Write every quantity in plain words (\"the highest AQI\", not "
+        "\"aqi_max\"); never copy the names of the facts. "
+        "Open with the most important point (alerts first, if any). "
         "Mention every alert and its advice. Plain, calm English, like a local news bulletin.\n"
         "Headline: 4-15 words. Body: 80-220 words in 2-4 short paragraphs.\n"
         'Answer only JSON: {"headline": "...", "body": "..."}\n\n'
@@ -167,6 +169,9 @@ def _validator(f: dict):
         if not isinstance(body, str) or not 60 <= len(body.split()) <= 300:
             return "body missing or wrong length"
         text = f"{head} {body}"
+        name = field_name_in(text)
+        if name:
+            return f"contains the field name '{name}'"
         for n in keep:
             if n not in text:
                 return f"does not contain {n}"

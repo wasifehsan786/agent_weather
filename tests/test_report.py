@@ -65,3 +65,7 @@ def test_validator_rejects_a_report_without_the_numbers():
             f"Temperatures from 5 to 16 degrees. " + words)
     assert check({"headline": "Unhealthy air and rain likely in Islamabad", "body": good}) \
         is None
+    # 1 Jan: the LLM wrote "an aqi_min of 133 and an aqi_max of 167" in a public report
+    leaked = good.replace("AQI 143", "AQI 143 (aqi_max)")
+    assert "field name 'aqi_max'" in check({"headline": "Unhealthy air and rain likely in "
+                                                        "Islamabad", "body": leaked})

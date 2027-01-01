@@ -174,3 +174,10 @@ def test_a_good_answer_is_returned(monkeypatch):
 def test_unreadable_ledger_gives_an_empty_window_not_a_crash():
     assert alerts.next_24h(pd.DataFrame(), NOW).empty
     assert alerts.evaluate(alerts.next_24h(pd.DataFrame(), NOW)) == []
+
+
+def test_field_names_are_not_allowed_in_public_text():
+    from agentweather.llm import field_name_in
+    assert field_name_in("AQI up to 160 at worst_value around Fri 18:00") == "worst_value"
+    assert field_name_in("Air quality is unhealthy (AQI 160). Wear an N95 mask; 2.5 mm/h.") \
+        is None

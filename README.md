@@ -52,6 +52,7 @@ LangGraph, Streamlit Community Cloud, and the OpenWeather, AQICN, Open-Meteo and
 | `maintain.yml` | nightly, after the 02:00 PKT feature run | Delta table maintenance (compact, checkpoint, vacuum) |
 | `tests.yml` | on every push | unit tests |
 | `eda.yml`, `report.yml` | by hand | EDA report; all numbers used in the report |
+| `keep_awake.yml` | every 4 hours | opens the dashboard like a visitor, so the free host does not put it to sleep |
 
 ### Agents (one LangGraph graph)
 
